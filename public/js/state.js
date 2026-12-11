@@ -2,22 +2,33 @@ export const routes = {
   today: 'Today',
   repositories: 'Repositories',
   'pull-requests': 'Pull requests',
-  actions: 'Actions',
   issues: 'Issues',
+  actions: 'Actions',
   releases: 'Releases',
   deployments: 'Deployments'
 };
+
+export const routeOrder = ['today', 'repositories', 'pull-requests', 'issues', 'actions', 'releases', 'deployments'];
 
 export const state = {
   /** @type {any} */
   data: undefined,
   /** @type {string | undefined} */
   bootError: undefined,
+  /** @type {{ theme: string, density: string }} */
+  ui: { theme: 'copper', density: 'comfortable' },
+  /** @type {number | undefined} */
+  lastUpdated: undefined,
+  /** @type {any} */
+  rateLimit: undefined,
   repoFilter: '',
   repoScope: 'all',
   repoMode: 'grid',
-  queue: 'open',
+  repoSort: 'recent',
+  queue: 'all',
   prScope: 'open',
+  prSort: 'recent',
+  prFilter: '',
   prTab: 'Overview',
   /** @type {any} */
   selection: undefined,
@@ -30,10 +41,16 @@ export const state = {
   actionVersion: 0,
   workflowFilter: 'all',
   runFilter: 'all',
+  actionFilter: '',
+  actionSort: 'recent',
   /** @type {{ action: string, input: any } | undefined} */
   pendingWrite: undefined,
   writeBusy: false,
-  generation: 0
+  generation: 0,
+  /** @type {string | undefined} */
+  drawerKind: undefined,
+  /** @type {string | undefined} */
+  drawerValue: undefined
 };
 
 /** @type {() => void} */

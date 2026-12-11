@@ -58,9 +58,11 @@ export function openWrite(action, value, repo) {
   if (state.writeBusy) return;
   const dialog = /** @type {HTMLDialogElement | null} */ ($('#write-dialog'));
   const pr = state.selection;
-  const runSource = repo ? route().page === 'actions' ? state.actionsState?.detail : pr : null;
-  const run = runSource?.run ?? runSource?.runs?.find(/** @param {any} item */ item => String(item.id) === value);
-  const actor = runSource?.viewer ?? pr?.viewer;
+  const detail = state.actionsState?.detail;
+  const prRun = pr?.runs?.find(/** @param {any} item */ item => String(item.id) === value);
+  const detailRun = String(detail?.run?.id) === value ? detail?.run : undefined;
+  const run = action === 'rerun' ? prRun ?? detailRun : undefined;
+  const actor = pr?.viewer ?? detail?.viewer ?? state.actionsState?.catalog?.viewer;
   if (!dialog || !actor || (action === 'rerun' ? !run?.canRerun : pr?.source !== 'live')) return;
 
   const input = action === 'rerun'

@@ -23,6 +23,8 @@
  * @property {boolean} [archived]
  * @property {string} [default_branch]
  * @property {string} [branch]
+ * @property {string} [pushed_at]
+ * @property {number} [open_issues_count]
  * @property {string | null} [language]
  * @property {{ push?: boolean }} [permissions]
  * @property {boolean} [disabled]
@@ -45,6 +47,7 @@
  * @property {string} [updated_at]
  * @property {string} [updatedAt]
  * @property {string} [body]
+ * @property {({ name?: string } | string)[]} [labels]
  * @property {number} [additions]
  * @property {number} [deletions]
  * @property {number} [changed_files]
@@ -83,6 +86,7 @@
  * @property {number} [attempt]
  * @property {string} [updated_at]
  * @property {string} [updatedAt]
+ * @property {string} [run_started_at]
  * @property {string} [event]
  * @property {{ number?: number, base?: { repo?: { id?: number } } }[]} [pull_requests]
  * @property {{ id?: number }} [head_repository]
@@ -206,6 +210,8 @@
  * @property {boolean} archived
  * @property {string | null} branch
  * @property {string | null} language
+ * @property {string | null} pushedAt
+ * @property {number | null} openIssues
  */
 
 /**
@@ -218,6 +224,7 @@
  * @property {boolean} draft
  * @property {string | null} author
  * @property {string | null} updatedAt
+ * @property {string[]} labels
  */
 
 /**
@@ -249,6 +256,7 @@
  * @property {string | null} sha
  * @property {number | null} attempt
  * @property {string | null} updatedAt
+ * @property {string | null} startedAt
  * @property {string | null} event
  * @property {boolean} canRerun
  */

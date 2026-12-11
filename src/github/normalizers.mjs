@@ -27,7 +27,7 @@ export function repoFromUrl(value) {
 
 /**
  * @param {RawRepo} [raw]
- * @returns {{ id: number | null, name: string, fullName: string, url: string | null, description: string | null, visibility: string | null, archived: boolean, branch: string | null, language: string | null }}
+ * @returns {{ id: number | null, name: string, fullName: string, url: string | null, description: string | null, visibility: string | null, archived: boolean, branch: string | null, language: string | null, pushedAt: string | null, openIssues: number | null }}
  */
 export function normalizeRepo(raw = {}) {
   const fullName = String(raw.full_name ?? raw.fullName ?? '');
@@ -41,13 +41,15 @@ export function normalizeRepo(raw = {}) {
     visibility: raw.visibility ?? (raw.private === true ? 'private' : raw.private === false ? 'public' : null),
     archived: raw.archived === true,
     branch: raw.default_branch ?? raw.branch ?? null,
-    language: raw.language ?? null
+    language: raw.language ?? null,
+    pushedAt: raw.pushed_at ?? null,
+    openIssues: Number.isFinite(raw.open_issues_count) ? Number(raw.open_issues_count) : null
   };
 }
 
 /**
  * @param {RawPullRequest} [raw]
- * @returns {{ url: string | null, title: string, number: number | null, repo: string, state: string, draft: boolean, author: string | null, updatedAt: string | null }}
+ * @returns {{ url: string | null, title: string, number: number | null, repo: string, state: string, draft: boolean, author: string | null, updatedAt: string | null, labels: string[] }}
  */
 export function normalizePullRequest(raw = {}) {
   return {
@@ -58,7 +60,10 @@ export function normalizePullRequest(raw = {}) {
     state: raw.state ?? 'unknown',
     draft: raw.draft === true,
     author: raw.user?.login ?? raw.author ?? null,
-    updatedAt: raw.updated_at ?? raw.updatedAt ?? null
+    updatedAt: raw.updated_at ?? raw.updatedAt ?? null,
+    labels: Array.isArray(raw.labels)
+      ? raw.labels.map(/** @param {any} label */ label => typeof label === 'string' ? label : label?.name).filter(Boolean)
+      : []
   };
 }
 
@@ -90,7 +95,7 @@ export function normalizeIssue(raw = {}) {
 
 /**
  * @param {RawRun} [raw]
- * @returns {{ id: number | null, name: string, workflow: number | null, title: string, status: string | null, conclusion: string | null, html_url: string | null, branch: string | null, sha: string | null, attempt: number | null, updatedAt: string | null, event: string | null, canRerun: boolean }}
+ * @returns {{ id: number | null, name: string, workflow: number | null, title: string, status: string | null, conclusion: string | null, html_url: string | null, branch: string | null, sha: string | null, attempt: number | null, updatedAt: string | null, startedAt: string | null, event: string | null, canRerun: boolean }}
  */
 export function normalizeRun(raw = {}) {
   const status = raw.status ?? null;
@@ -107,6 +112,7 @@ export function normalizeRun(raw = {}) {
     sha: raw.head_sha ?? raw.sha ?? null,
     attempt: raw.run_attempt ?? raw.attempt ?? null,
     updatedAt: raw.updated_at ?? raw.updatedAt ?? null,
+    startedAt: raw.run_started_at ?? null,
     event: raw.event ?? null,
     canRerun: status === 'completed' && rerunnable.has(String(conclusion))
   };

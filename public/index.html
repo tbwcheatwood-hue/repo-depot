@@ -1,46 +1,118 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="copper" data-density="comfortable">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Repo Depot</title>
+<meta name="color-scheme" content="dark">
+<title>Today · Repo Depot</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/js/app.js"></script>
 </head>
 <body>
-<div class="shell">
-  <aside class="sidebar">
-    <a class="brand" href="#today"><span class="logo" aria-hidden="true">◈</span><span>Repo <b>Depot</b></span></a>
-    <div class="account"><span class="avatar">T</span><div><strong id="account-name">GitHub workspace</strong><small>Repository portfolio</small></div></div>
-    <div class="nav-label">WORKSPACE</div>
-    <nav aria-label="Workspace">
-      <a href="#today" data-page="today"><span aria-hidden="true">▦</span> Today</a>
-      <a href="#repositories" data-page="repositories"><span aria-hidden="true">▤</span> Repositories <small id="nav-count"></small></a>
-      <a href="#pull-requests" data-page="pull-requests"><span aria-hidden="true">⑂</span> Pull requests</a>
-      <a href="#actions" data-page="actions"><span aria-hidden="true">▷</span> Actions</a>
-      <a href="#issues" data-page="issues"><span aria-hidden="true">◉</span> Issues</a>
-      <a href="#releases" data-page="releases"><span aria-hidden="true">◇</span> Releases</a>
-      <a href="#deployments" data-page="deployments"><span aria-hidden="true">⬡</span> Deployments</a>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="rail-scrim" id="rail-scrim" hidden></div>
+<div class="app-shell">
+  <aside class="rail" id="rail" aria-label="Workspace navigation">
+    <div class="rail-head">
+      <a class="brand" href="#today" data-page="today" aria-label="Repo Depot home">
+        <img src="/icon.svg" alt="" width="34" height="34">
+        <span>Repo <b>Depot</b></span>
+      </a>
+      <button class="icon-button rail-close" id="rail-close" type="button" aria-label="Close navigation">×</button>
+    </div>
+    <div class="account-card">
+      <span class="avatar" aria-hidden="true">RD</span>
+      <span class="account-copy"><strong id="account-name">GitHub workspace</strong><small id="account-meta">Repository portfolio</small></span>
+    </div>
+    <div class="rail-label">Workspace</div>
+    <nav class="rail-nav" aria-label="Views">
+      <a href="#today" data-page="today"><span class="nav-icon" aria-hidden="true">▦</span><span class="nav-text">Today</span><span class="nav-badge" data-badge="today" hidden></span></a>
+      <a href="#repositories" data-page="repositories"><span class="nav-icon" aria-hidden="true">▤</span><span class="nav-text">Repositories</span><span class="nav-badge" data-badge="repositories" hidden></span></a>
+      <a href="#pull-requests" data-page="pull-requests"><span class="nav-icon" aria-hidden="true">⑂</span><span class="nav-text">Pull requests</span><span class="nav-badge" data-badge="pull-requests" hidden></span></a>
+      <a href="#issues" data-page="issues"><span class="nav-icon" aria-hidden="true">◉</span><span class="nav-text">Issues</span><span class="nav-badge" data-badge="issues" hidden></span></a>
+      <a href="#actions" data-page="actions"><span class="nav-icon" aria-hidden="true">▷</span><span class="nav-text">Actions</span><span class="nav-badge" data-badge="actions" hidden></span></a>
+      <a href="#releases" data-page="releases"><span class="nav-icon" aria-hidden="true">◇</span><span class="nav-text">Releases</span><span class="nav-badge" data-badge="releases" hidden></span></a>
+      <a href="#deployments" data-page="deployments"><span class="nav-icon" aria-hidden="true">⬡</span><span class="nav-text">Deployments</span><span class="nav-badge" data-badge="deployments" hidden></span></a>
     </nav>
-    <div class="sidebar-bottom">
-      <div class="nav-label">CONNECTIONS</div>
-      <div class="connection" id="github-connection">GitHub · connecting</div>
+    <div class="rail-foot">
+      <div class="connection" id="github-connection"><span class="status-dot" aria-hidden="true"></span><span>GitHub · connecting</span></div>
+      <button class="rail-link" id="shortcuts-open" type="button" aria-haspopup="dialog" aria-controls="shortcuts" aria-expanded="false"><span>Keyboard shortcuts</span><kbd>?</kbd></button>
     </div>
   </aside>
+
   <div class="workspace">
     <header class="topbar">
-      <span class="breadcrumb">Workspace <span>/</span> <b id="page-label">Today</b></span>
-      <div class="top-actions"><button id="jump"><span aria-hidden="true">⌕</span> Find or inspect <kbd>Ctrl K</kbd></button><button id="refresh">⟳ <span>Refresh</span></button></div>
+      <div class="topbar-title">
+        <button class="icon-button rail-toggle" id="rail-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="rail">☰</button>
+        <div>
+          <span class="eyebrow" id="page-kicker">Workspace</span>
+          <h1 id="page-label">Today</h1>
+        </div>
+      </div>
+      <div class="topbar-controls">
+        <button class="command-trigger" id="palette-open" type="button" aria-haspopup="dialog" aria-controls="palette" aria-expanded="false">
+          <span class="command-icon" aria-hidden="true">⌕</span><span class="command-label">Search or jump</span><kbd>Ctrl K</kbd>
+        </button>
+        <label class="sr-only" for="theme-select">Theme</label>
+        <select class="control-select" id="theme-select" title="Theme">
+          <option value="copper">Copper &amp; Amber</option>
+          <option value="lavender">Lavender &amp; Olive</option>
+          <option value="slate">Neutral Slate</option>
+        </select>
+        <div class="segmented density-control" role="group" aria-label="Density">
+          <button type="button" data-density="comfortable" aria-pressed="true">Comfort</button>
+          <button type="button" data-density="compact" aria-pressed="false">Compact</button>
+        </div>
+        <span class="rate-pill" id="rate-pill" data-state="unknown" title="GitHub API rate limit">API —</span>
+        <div class="refresh-wrap">
+          <button class="refresh-button" id="refresh" type="button"><span class="refresh-icon" aria-hidden="true">⟳</span><span>Refresh</span></button>
+          <span class="last-updated" id="last-updated">Not loaded</span>
+        </div>
+      </div>
     </header>
-    <div id="notice" class="notice" role="status" hidden></div>
-    <main id="main" aria-busy="true"><p class="empty">Connecting to your workspace…</p></main>
+    <div class="progress" id="progress" hidden aria-hidden="true"></div>
+    <div class="notice" id="notice" role="status" hidden></div>
+    <main id="main" tabindex="-1" aria-busy="true"></main>
   </div>
 </div>
-<dialog id="palette" aria-label="Find a repository or inspect a pull request">
-  <form id="jump-form"><label for="jump-input">Find or inspect</label><input id="jump-input" autocomplete="off" placeholder="Repository name or GitHub PR URL"><div id="matches"></div></form>
+
+<dialog class="palette" id="palette" aria-labelledby="palette-label">
+  <div class="palette-shell">
+    <form class="palette-search" id="palette-form">
+      <span aria-hidden="true">⌕</span>
+      <label class="sr-only" id="palette-label" for="palette-input">Search views, loaded items and actions</label>
+      <input id="palette-input" autocomplete="off" spellcheck="false" placeholder="Search views, repositories, pull requests, issues, runs…">
+      <kbd>Esc</kbd>
+    </form>
+    <div class="palette-results" id="palette-results" role="listbox" aria-label="Results"></div>
+    <div class="palette-foot"><span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span><span><kbd>↵</kbd> Open</span><span><kbd>Esc</kbd> Close</span></div>
+  </div>
 </dialog>
-<dialog id="write-dialog" aria-labelledby="write-title"></dialog>
-<div id="announce" class="sr-only" aria-live="polite"></div>
+
+<dialog class="shortcuts" id="shortcuts" aria-labelledby="shortcuts-title">
+  <div class="dialog-head"><div><span class="eyebrow">Keyboard</span><h2 id="shortcuts-title">Shortcuts</h2></div><button class="icon-button" type="button" data-close-dialog="shortcuts" aria-label="Close shortcuts">×</button></div>
+  <div class="shortcut-grid">
+    <span><kbd>Ctrl</kbd><kbd>K</kbd></span><span>Open search and commands</span>
+    <span><kbd>1</kbd>–<kbd>7</kbd></span><span>Switch views</span>
+    <span><kbd>/</kbd></span><span>Focus the view filter</span>
+    <span><kbd>j</kbd><kbd>k</kbd></span><span>Move through rows</span>
+    <span><kbd>↵</kbd></span><span>Open the selected row</span>
+    <span><kbd>r</kbd></span><span>Refresh the current view</span>
+    <span><kbd>?</kbd></span><span>Show or hide this sheet</span>
+    <span><kbd>Esc</kbd></span><span>Close a dialog or clear search</span>
+  </div>
+</dialog>
+
+<dialog class="drawer" id="drawer" aria-labelledby="drawer-title">
+  <div class="drawer-frame">
+    <div class="drawer-top"><span class="eyebrow" id="drawer-kicker">Details</span><button class="icon-button" id="drawer-close" type="button" aria-label="Close details">×</button></div>
+    <div id="drawer-content" class="drawer-content"></div>
+  </div>
+</dialog>
+
+<dialog class="write-dialog" id="write-dialog" aria-labelledby="write-title"></dialog>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<div class="sr-only" id="announce" aria-live="polite"></div>
 </body>
 </html>

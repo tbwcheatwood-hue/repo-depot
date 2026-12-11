@@ -1,92 +1,170 @@
+import { api } from '../api.js';
 import { getData, state } from '../state.js';
 import {
-  $, dataDate, empty, esc, item, prItem, safeLink, sourceBanner, tile
+  $, absoluteTime, ageClass, emptyState, esc, labelChips, relativeTime, skeletonRows,
+  sourceBanner, statusPill, tag
 } from '../utils.js';
 
 const main = $('#main');
 
-/** @returns {any[]} */
+/** @type {{ key?: string, loading: boolean, releases: any[], deployments: any[], error: string }} */
+let shipped = { loading: false, releases: [], deployments: [], error: '' };
+
+const STALE_MS = 7 * 86_400_000;
 const openPRs = () => (getData()?.github?.prs ?? []).filter(/** @param {any} pr */ pr => pr.state === 'open');
+
+function attentionReasons(pr) {
+  const hub = getData()?.github;
+  /** @type {string[]} */
+  const reasons = [];
+  if ((hub?.failures ?? []).includes(pr.url)) reasons.push('CI failure');
+  if ((hub?.reviewRequests ?? []).includes(pr.url)) reasons.push('Review requested');
+  if (pr.updatedAt && Date.now() - new Date(pr.updatedAt).getTime() > STALE_MS) reasons.push('Stale');
+  return reasons;
+}
+
+function matches(pr) {
+  const search = (state.prFilter ?? '').trim().toLowerCase();
+  if (!search) return true;
+  return [pr.title, pr.repo, pr.author, '#' + pr.number].filter(Boolean).join(' ').toLowerCase().includes(search);
+}
+
+function attentionRows() {
+  return openPRs().filter(matches).filter(pr => {
+    const reasons = attentionReasons(pr);
+    if (state.queue === 'failing') return reasons.includes('CI failure');
+    if (state.queue === 'review') return reasons.includes('Review requested');
+    if (state.queue === 'stale') return reasons.includes('Stale');
+    return reasons.length > 0;
+  });
+}
+
+/** @param {any} pr @param {string[]} [reasons] */
+function prRow(pr, reasons = attentionReasons(pr)) {
+  const hub = getData()?.github;
+  const failing = (hub?.failures ?? []).includes(pr.url);
+  return `<button type="button" class="data-row" data-row data-drawer="pr" data-id="${esc(pr.url)}">
+    <span class="row-icon ${failing ? 'hot' : ''}" aria-hidden="true">${failing ? '×' : '⑂'}</span>
+    <span class="row-main">
+      <span class="row-title"><strong>${esc(pr.title)}</strong><span class="number">#${esc(pr.number)}</span></span>
+      <span class="row-meta">${esc(pr.repo)}${pr.author ? ' · ' + esc(pr.author) : ''}${pr.draft ? ' · ' + tag('draft', 'draft') : ''}${pr.labels?.length ? ' · ' + labelChips(pr.labels) : ''}</span>
+    </span>
+    <span class="row-side">${reasons.map(reason => statusPill(reason === 'CI failure' ? 'failure' : reason === 'Stale' ? 'warning' : 'in_progress', reason)).join('')}<span class="age ${ageClass(pr.updatedAt)}" title="${esc(absoluteTime(pr.updatedAt))}">${esc(relativeTime(pr.updatedAt))}</span></span>
+  </button>`;
+}
 
 export function renderToday() {
   const data = getData();
   const hub = data.github;
   const prs = openPRs();
   const failures = hub.failures ?? [];
-  const reviewRequests = hub.reviewRequests ?? [];
-  const review = prs.filter(pr => reviewRequests.includes(pr.url));
-  const failing = prs.filter(pr => failures.includes(pr.url));
+  const review = hub.reviewRequests ?? [];
+  const stale = prs.filter(/** @param {any} pr */ pr => pr.updatedAt && Date.now() - new Date(pr.updatedAt).getTime() > STALE_MS);
   const issues = hub.issues ?? [];
+  const attention = attentionRows();
+  const active = prs.filter(matches).sort((a, b) => new Date(b.updatedAt ?? 0).getTime() - new Date(a.updatedAt ?? 0).getTime());
+  const date = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date());
 
-  /** @type {Record<string, { title: string, count: number, html: string, empty: string }>} */
-  const views = {
-    open: { title: 'Open pull requests', count: prs.length, html: prs.map(pr => prItem(pr, failures)).join(''), empty: 'No open pull requests in the loaded set.' },
-    checks: { title: 'Observed check failures', count: failing.length, html: failing.map(pr => prItem(pr, failures)).join(''), empty: hub.checksSampled ? 'No failures in the sampled pull requests.' : 'Check coverage is unavailable.' },
-    review: { title: 'Review requests', count: review.length, html: review.map(pr => prItem(pr, failures)).join(''), empty: 'No direct review requests in the loaded set.' },
-    issues: {
-      title: hub.source === 'live' ? 'Assigned issues' : 'Recent issues',
-      count: issues.length,
-      html: issues.map(issue => safeLink(issue.url)
-        ? `<a class="item" href="${esc(issue.url)}" target="_blank" rel="noopener noreferrer"><span class="symbol">◉</span><span><strong>${esc(issue.title)}</strong><small class="muted">${esc(issue.repo)} #${esc(issue.number)}</small></span><span>↗</span></a>`
-        : '').join(''),
-      empty: 'No issues in the loaded set.'
-    }
-  };
-  const view = views[state.queue] ?? views.open;
-
-  main.innerHTML = `<section class="hero"><div><div class="eyebrow">${esc(new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date()))}</div><h1>Today</h1><p class="muted">Pull requests, workflow failures, and assigned issues across your GitHub workspace.</p><button class="primary" data-action="jump">Inspect a pull request ↗</button></div>
-  <figure class="figure"><figcaption>PRs by last update · 7 days ending ${esc(hub.capturedAt ? new Date(hub.capturedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : 'today')}</figcaption><canvas id="activity" role="img"></canvas></figure></section>
-  ${sourceBanner(hub)}
-  <section class="metrics" aria-label="Portfolio metrics">
-  ${tile('Repositories', hub.repos.length, 'Connected GitHub catalog', '▤', 'page', 'repositories')}
-  ${tile('Open pull requests', prs.length, review.length + ' direct review requests', '⑂', 'queue', 'open')}
-  ${tile('Observed check failures', hub.checksSampled ? failing.length : null, hub.checksSampled ? hub.checksSampled + ' open PRs sampled' : 'Coverage unavailable', '◔', 'queue', 'checks')}
-  ${tile(hub.source === 'live' ? 'Assigned issues' : 'Recent issues', issues.length, 'Open the Issues dashboard', '◉', 'page', 'issues')}</section>
-  <div class="columns"><section class="panel"><div class="panel-head"><h2>${esc(view.title)} <span class="muted">${view.count}</span></h2><select id="queue" aria-label="Attention queue">
-  ${[['open', 'Open PRs'], ['checks', 'Check failures'], ['review', 'Review requests'], ['issues', hub.source === 'live' ? 'Assigned issues' : 'Recent issues']].map(([key, text]) => `<option value="${key}"${key === state.queue ? ' selected' : ''}>${esc(text)}</option>`).join('')}</select></div>
-  ${view.html || empty(view.empty)}</section>
-  <section class="panel"><div class="panel-head"><h2>GitHub Actions</h2><button data-action="page" data-value="actions">Open Actions</button></div>
-  <div class="panel-inner"><h3>Repos with observed PR failures</h3><p class="muted">Jump to recent runs for a repository.</p></div>
-  ${[...new Set(failing.map(pr => pr.repo))].map(repo => item({ title: repo.split('/')[1], meta: failing.filter(pr => pr.repo === repo).length + ' PRs with observed failures', icon: '▷', action: 'actions-repo', value: repo })).join('') || empty('No repositories with observed failures in the loaded set.')}
-</section></div>`;
-  drawActivity();
+  main.innerHTML = `<div class="view">
+    <div class="section-head"><div><span class="eyebrow">${esc(date)}</span><h2 class="today-heading">Needs your attention first</h2></div><button type="button" class="ghost" data-action="refresh-current">Refresh</button></div>
+    ${sourceBanner(hub)}
+    <div class="kpi-grid">
+      <button type="button" class="kpi" data-action="page" data-value="pull-requests"><span>Open pull requests</span><strong>${prs.length}</strong><small>${review.length} review requests</small></button>
+      <button type="button" class="kpi ${failures.length ? 'hot' : ''}" data-action="today-filter" data-value="failing"><span>Check failures</span><strong>${failures.length}</strong><small>${hub.checksSampled ?? 0} PRs sampled</small></button>
+      <button type="button" class="kpi ${stale.length ? 'warn' : ''}" data-action="today-filter" data-value="stale"><span>Stale pull requests</span><strong>${stale.length}</strong><small>No update for 7 days</small></button>
+      <button type="button" class="kpi" data-action="page" data-value="issues"><span>${hub.source === 'live' ? 'Assigned issues' : 'Recent issues'}</span><strong>${issues.length}</strong><small>Open the Issues view</small></button>
+      <button type="button" class="kpi" data-action="page" data-value="repositories"><span>Repositories</span><strong>${hub.repos.length}</strong><small>Connected catalog</small></button>
+    </div>
+    <div class="filter-bar">
+      <label class="sr-only" for="today-search">Search attention queue</label>
+      <input id="today-search" class="grow" data-filter-input placeholder="Filter pull requests" value="${esc(state.prFilter ?? '')}" autocomplete="off">
+      <div class="chip-row" role="group" aria-label="Attention filter">
+        ${[['all', 'All attention'], ['failing', 'Failures'], ['review', 'Review'], ['stale', 'Stale']].map(([key, text]) => `<button type="button" class="chip" data-action="today-filter" data-value="${key}" aria-pressed="${state.queue === key}">${esc(text)}</button>`).join('')}
+      </div>
+      <button type="button" class="ghost" data-action="today-clear">Clear</button>
+    </div>
+    <div class="columns">
+      <section class="panel"><div class="panel-head"><h2>Needs attention</h2><span class="muted">${attention.length}</span></div>
+        <div class="pr-list">${attention.map(pr => prRow(pr)).join('') || emptyState('No pull requests match this attention filter.', { action: 'today-clear', label: 'Clear filter' })}</div>
+      </section>
+      <section class="panel"><div class="panel-head"><h2>Active work</h2><span class="muted">${active.length > 12 ? '12 of ' + active.length + ' open' : active.length + ' open'}</span></div>
+        <div class="pr-list">${active.slice(0, 12).map(pr => prRow(pr)).join('') || emptyState('No open pull requests in the loaded set.')}</div>
+      </section>
+    </div>
+    <section class="panel spacer"><div class="panel-head"><h2>Recent shipped</h2><span class="muted">Releases and deployments</span></div><div id="today-shipped">${shipped.loading || !shipped.key ? skeletonRows(3) : ''}</div></section>
+  </div>`;
+  void loadShipped();
+  renderShipped();
 }
 
-export function drawActivity() {
-  const canvas = $('#activity');
-  if (!(canvas instanceof HTMLCanvasElement)) return;
+function renderShipped() {
+  const node = $('#today-shipped');
+  if (!node) return;
+  if (shipped.loading) {
+    node.innerHTML = skeletonRows(3);
+    return;
+  }
+  if (!shipped.releases.length && !shipped.deployments.length) {
+    node.innerHTML = emptyState(shipped.error || 'No recent releases or deployments in the loaded data.');
+    return;
+  }
+  node.innerHTML = `<div class="data-list">
+    ${shipped.releases.map(release => `<button type="button" class="data-row" data-row data-drawer="release" data-id="${esc(release.id)}" data-repo="${esc(release.repo)}">
+      <span class="row-icon" aria-hidden="true">◇</span><span class="row-main"><span class="row-title"><strong>${esc(release.name || release.tag)}</strong>${release.draft ? tag('draft', 'warn') : ''}</span><span class="row-meta">${esc(release.repo)} · ${esc(release.tag)}</span></span>
+      <span class="row-side"><span class="age" title="${esc(absoluteTime(release.publishedAt ?? release.createdAt))}">${esc(relativeTime(release.publishedAt ?? release.createdAt))}</span></span></button>`).join('')}
+    ${shipped.deployments.map(row => `<button type="button" class="data-row" data-row data-drawer="deployment" data-id="${esc(row.environment)}" data-repo="${esc(row.repo)}">
+      <span class="row-icon" aria-hidden="true">⬡</span><span class="row-main"><span class="row-title"><strong>${esc(row.environment)}</strong></span><span class="row-meta">${esc(row.repo)}${row.latest?.sha ? ' · ' + esc(row.latest.sha.slice(0, 8)) : ''}</span></span>
+      <span class="row-side">${row.latest ? statusPill(row.latest.state) : tag('no deployment')}<span class="age" title="${esc(absoluteTime(row.latest?.updatedAt))}">${esc(relativeTime(row.latest?.updatedAt))}</span></span></button>`).join('')}
+  </div>`;
+}
+
+async function loadShipped() {
   const data = getData();
-  if (!data?.github) return;
-  const dates = Array.from({ length: 7 }, (_, i) => {
-    const date = new Date(data.github.capturedAt ?? Date.now());
-    date.setHours(12, 0, 0, 0);
-    date.setDate(date.getDate() - 6 + i);
-    return date;
-  });
-  const totals = dates.map(date => (data.github.prs ?? []).filter(/** @param {any} pr */ pr => pr.updatedAt && new Date(pr.updatedAt).toDateString() === date.toDateString()).length);
-  const dayLabels = dates.map(date => date.toLocaleDateString(undefined, { weekday: 'short' }));
-  canvas.setAttribute('aria-label', 'PRs by last update: ' + dayLabels.map((day, i) => day + ' ' + totals[i]).join(', '));
-  const w = canvas.clientWidth;
-  const h = canvas.clientHeight;
-  const scale = devicePixelRatio || 1;
-  canvas.width = w * scale;
-  canvas.height = h * scale;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  ctx.scale(scale, scale);
-  const gap = 10;
-  const step = w / totals.length;
-  const max = Math.max(1, ...totals);
-  ctx.font = '11px system-ui';
-  ctx.textAlign = 'center';
-  totals.forEach((value, i) => {
-    const x = i * step + gap / 2;
-    const bar = Math.max(3, value / max * (h - 39));
-    const col = Math.max(1, step - gap);
-    ctx.fillStyle = '#303c28'; ctx.fillRect(x, 12, col, h - 33);
-    ctx.fillStyle = i === 6 ? '#d2ed8a' : '#91ad63'; ctx.fillRect(x, h - 21 - bar, col, bar);
-    ctx.fillStyle = '#e2ecce';
-    ctx.fillText(String(value), x + col / 2, Math.max(10, h - 26 - bar));
-    ctx.fillText(dayLabels[i], x + col / 2, h - 4);
-  });
+  const key = data?.github?.capturedAt ?? 'live';
+  if (shipped.loading || shipped.key === key) return;
+  shipped = { key, loading: true, releases: [], deployments: [], error: '' };
+  const topRepo = openPRs().slice().sort((a, b) => new Date(b.updatedAt ?? 0).getTime() - new Date(a.updatedAt ?? 0).getTime())[0]?.repo
+    ?? data?.github?.repos?.[0]?.fullName;
+  const [deployments, releases] = await Promise.all([
+    api('/api/deployments').catch(() => ({ error: 'Deployments unavailable.' })),
+    topRepo ? api('/api/releases?' + new URLSearchParams({ repo: topRepo })).catch(() => ({ error: 'Releases unavailable.' })) : Promise.resolve({ releases: [] })
+  ]);
+  if (shipped.key !== key) return;
+  shipped.loading = false;
+  if (deployments.error && releases.error) shipped.error = 'Recent releases and deployments could not be loaded.';
+  const envs = (deployments.repos ?? []).flatMap(/** @param {any} repo */ repo => (repo.environments ?? []).map(/** @param {any} environment */ environment => ({
+    repo: repo.repo, environment: environment.name, latest: environment.latest
+  }))).filter(/** @param {any} row */ row => row.latest);
+  shipped.deployments = envs.sort((a, b) => new Date(b.latest?.updatedAt ?? 0).getTime() - new Date(a.latest?.updatedAt ?? 0).getTime()).slice(0, 4);
+  shipped.releases = (releases.releases ?? []).filter(/** @param {any} release */ release => !release.draft)
+    .sort((a, b) => new Date(b.publishedAt ?? b.createdAt ?? 0).getTime() - new Date(a.publishedAt ?? a.createdAt ?? 0).getTime())
+    .slice(0, 3).map(/** @param {any} release */ release => ({ ...release, repo: topRepo }));
+  renderShipped();
+}
+
+/** @param {string} action @param {string} value */
+export function todayClick(action, value) {
+  if (action === 'today-filter') {
+    state.queue = value || 'all';
+    renderToday();
+  }
+  if (action === 'today-clear') {
+    state.queue = 'all';
+    state.prFilter = '';
+    renderToday();
+  }
+}
+
+/** @param {Event} event */
+export function todayInput(event) {
+  const target = /** @type {HTMLInputElement} */ (event.target);
+  if (target?.id === 'today-search') {
+    state.prFilter = target.value;
+    renderToday();
+    $('#today-search')?.focus();
+  }
+}
+
+export function refreshToday() {
+  shipped = { loading: false, releases: [], deployments: [], error: '' };
 }

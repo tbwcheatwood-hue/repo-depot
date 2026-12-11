@@ -1,8 +1,10 @@
 import { api } from '../api.js';
-import { getData, go, route, state } from '../state.js';
+import { getData, go, state } from '../state.js';
 import {
-  $, empty, esc, header, link, outcomeTag, patch, prItem, rerunButton, runStatus, safeLink, tag
+  $, absoluteTime, ageClass, copyButton, emptyState, esc, labelChips, link, patch, plainText,
+  relativeTime, rerunButton, runStatus, safeLink, skeletonRows, statusPill, tag
 } from '../utils.js';
+import { openDrawer, isDrawerOpen } from '../ui.js';
 
 const main = $('#main');
 
@@ -10,11 +12,18 @@ const main = $('#main');
 export function openPR(url) {
   const parsed = safeLink(url);
   if (!parsed || !/^\/[^/]+\/[^/]+\/pull\/[1-9]\d*(?:\/(?:files|checks|commits))?\/?$/.test(new URL(parsed).pathname)) {
-    $('#announce').textContent = 'Enter a valid GitHub pull request URL.';
     return false;
   }
   state.prTab = 'Overview';
+  state.selectionURL = parsed;
+  state.drawerKind = 'pr';
+  state.drawerValue = parsed;
+  openDrawer({
+    kicker: 'Pull request', title: 'Loading pull request…',
+    body: '<div class="skeleton skeleton-160"></div>'
+  });
   go('pull-requests', { url: parsed });
+  void readSelection(parsed);
   return true;
 }
 
@@ -25,90 +34,204 @@ export async function readSelection(url) {
   state.selectionURL = url ?? undefined;
   if (!url) return;
   const value = await api('/api/pr?url=' + encodeURIComponent(url)).catch(() => ({ error: 'The local server could not load this pull request.' }));
-  if (version !== state.generation || route().page !== 'pull-requests') return;
+  if (version !== state.generation) return;
   state.selection = value;
-  renderInspector();
+  if (state.drawerKind === 'pr' && isDrawerOpen()) renderInspector();
 }
 
-export function renderInspector() {
-  const target = $('#inspector');
-  if (target) target.innerHTML = inspector();
-}
-
-export function renderPullRequests(params) {
+function filteredPRs() {
   const data = getData();
-  const url = params.get('url');
-  if (url !== state.selectionURL) void readSelection(url);
-  const rows = data.github.prs.filter(/** @param {any} pr */ pr => state.prScope === 'all' || pr.state === state.prScope);
-
-  main.innerHTML = header('Pull requests', 'Inspect changes, CI results, and review activity.') +
-    `<form id="pr-form" class="toolbar"><input id="pr-url" aria-label="GitHub pull request URL" placeholder="Paste a GitHub pull request URL" type="url" required><button class="primary">Inspect</button></form>
-    <div class="inspector-grid"><section class="panel"><div class="panel-head"><h2>Queue</h2><select id="pr-scope" aria-label="Pull request status">${['open', 'closed', 'all'].map(scope => `<option${scope === state.prScope ? ' selected' : ''}>${scope}</option>`).join('')}</select></div>
-    <div class="pr-list">${rows.map(pr => prItem(pr, data.github.failures ?? [], state.selectionURL)).join('') || empty('No pull requests match this filter.')}</div></section><article class="panel" id="inspector">${inspector()}</article></div>`;
+  const search = (state.prFilter ?? '').trim().toLowerCase();
+  return (data.github.prs ?? []).filter(/** @param {any} pr */ pr => {
+    const matchesState = state.prScope === 'all' || pr.state === state.prScope;
+    const haystack = [pr.title, pr.repo, pr.author, '#' + pr.number, ...(pr.labels ?? [])].filter(Boolean).join(' ').toLowerCase();
+    return matchesState && (!search || haystack.includes(search));
+  }).sort((a, b) => {
+    if (state.prSort === 'oldest') return new Date(a.updatedAt ?? 0).getTime() - new Date(b.updatedAt ?? 0).getTime();
+    if (state.prSort === 'number') return (b.number ?? 0) - (a.number ?? 0);
+    return new Date(b.updatedAt ?? 0).getTime() - new Date(a.updatedAt ?? 0).getTime();
+  });
 }
 
 /** @param {any} pr */
+function prRow(pr) {
+  const hub = getData()?.github;
+  const failing = (hub?.failures ?? []).includes(pr.url);
+  const review = (hub?.reviewRequests ?? []).includes(pr.url);
+  return `<button type="button" class="data-row" data-row data-drawer="pr" data-id="${esc(pr.url)}">
+    <span class="row-icon ${failing ? 'hot' : ''}" aria-hidden="true">${failing ? '×' : '⑂'}</span>
+    <span class="row-main">
+      <span class="row-title"><strong>${esc(pr.title)}</strong><span class="number">#${esc(pr.number)}</span></span>
+      <span class="row-meta">${esc(pr.repo)}${pr.author ? ' · ' + esc(pr.author) : ''}${pr.labels?.length ? ' · ' + labelChips(pr.labels) : ''}</span>
+    </span>
+    <span class="row-side">${failing ? statusPill('failure', 'CI failure') : ''}${review ? statusPill('in_progress', 'review') : ''}${statusPill(pr.merged ? 'merged' : pr.draft ? 'draft' : pr.state)}<span class="age ${ageClass(pr.updatedAt)}" title="${esc(absoluteTime(pr.updatedAt))}">${esc(relativeTime(pr.updatedAt))}</span></span>
+  </button>`;
+}
+
+/** @param {URLSearchParams} params */
+export function renderPullRequests(params) {
+  const data = getData();
+  const url = params.get('url');
+  if (url && url !== state.selectionURL) {
+    state.selectionURL = url;
+    state.drawerKind = 'pr';
+    state.drawerValue = url;
+    openDrawer({ kicker: 'Pull request', title: 'Loading pull request…', body: '<div class="skeleton skeleton-160"></div>' });
+    void readSelection(url);
+  }
+  const rows = filteredPRs();
+
+  main.innerHTML = `<div class="view">
+    <div class="filter-bar">
+      <form id="pr-form" class="toolbar pr-form">
+        <label class="sr-only" for="pr-url">GitHub pull request URL</label>
+        <input id="pr-url" type="url" placeholder="Paste a GitHub pull request URL" required class="pr-url-input">
+        <button type="submit">Inspect</button>
+      </form>
+      <label class="sr-only" for="pr-search">Search pull requests</label>
+      <input id="pr-search" class="grow" data-filter-input placeholder="Search pull requests" value="${esc(state.prFilter ?? '')}" autocomplete="off">
+      <select id="pr-scope" aria-label="Pull request state">${[['open', 'Open'], ['closed', 'Closed'], ['all', 'All states']].map(([key, text]) => `<option value="${key}"${state.prScope === key ? ' selected' : ''}>${esc(text)}</option>`).join('')}</select>
+      <select id="pr-sort" aria-label="Sort pull requests">${[['recent', 'Recently updated'], ['oldest', 'Oldest update'], ['number', 'Number']].map(([key, text]) => `<option value="${key}"${state.prSort === key ? ' selected' : ''}>${esc(text)}</option>`).join('')}</select>
+      <button type="button" class="ghost" data-action="pr-clear">Clear</button>
+    </div>
+    <section class="panel"><div class="panel-head"><h2>Pull request queue</h2><span class="muted">${rows.length} shown · ${data.github.prs.length} loaded</span></div>
+      <div class="data-list">${rows.map(prRow).join('') || emptyState('No pull requests match the current filters.', { action: 'pr-clear', label: 'Clear filters' })}</div>
+    </section></div>`;
+}
+
 function checkRows(pr) {
   const checks = [
     ...(pr.checks ?? []).map(/** @param {any} x */ x => [x.name, x.conclusion || x.status, x.html_url ?? x.details_url]),
     ...(pr.runs ?? []).map(/** @param {any} x */ x => [x.name, x.conclusion || x.status, x.html_url]),
     ...(pr.statuses ?? []).map(/** @param {any} x */ x => [x.context ?? x.name, x.state, x.target_url])
   ];
-  const provenance = pr.source === 'snapshot' ? 'Saved workflow runs and commit statuses' : 'Check runs and statuses for the PR head';
   const workflowRuns = pr.source === 'live' && pr.runs?.length
     ? '<h3>Workflow runs</h3>' + pr.runs.map(/** @param {any} run */ run =>
-      `<div class="check-line"><span>${link(run.html_url, run.name)} ${outcomeTag(runStatus(run))}</span>${rerunButton(pr.repo, run, pr.canWrite)}</div>`).join('')
+      `<div class="check-line"><span>${link(run.html_url, run.name)} ${statusPill(runStatus(run))}</span>${rerunButton(pr.repo, run, pr.canWrite)}</div>`).join('')
     : '';
-  return workflowRuns + `<p class="muted">${provenance}${pr.sha ? ' · ' + esc(pr.sha.slice(0, 12)) : ''}. Base branch and merge queue requirements can differ.</p>` +
+  return workflowRuns + `<p class="muted small">Check runs and statuses for the PR head. Base branch and merge queue requirements can differ.</p>` +
     (checks.length
       ? checks.map(/** @param {any[]} check */ ([name, status, url]) =>
-        `<div class="check-line"><span>${link(url, name) || esc(name)}</span>${tag(status ?? 'unknown', /fail|error|timed_out|action_required/.test(String(status)) ? 'warn' : status === 'success' ? 'good' : '')}</div>`).join('')
-      : empty('No check results available for this pull request.'));
+        `<div class="check-line"><span>${link(url, name) || esc(name)}</span>${statusPill(status ?? 'unknown')}</div>`).join('')
+      : emptyState('No check results available for this pull request.'));
 }
 
-/** @param {any} pr */
 function reviewRows(pr) {
   const threads = pr.threads;
-  return (pr.source === 'live' && pr.state === 'open' ? '<button class="primary" data-action="review">Submit review</button>' : '') +
-    `<p class="muted">Review decision · ${esc(pr.reviewDecision ?? 'Unavailable')}</p>` +
+  return `<p class="muted small">Review decision · ${esc(pr.reviewDecision ?? 'Unavailable')}</p>` +
     (threads
       ? `<p>${threads.filter(/** @param {any} t */ t => !t.isResolved).length} unresolved · ${threads.filter(/** @param {any} t */ t => t.isOutdated).length} outdated</p>` +
-        threads.map(/** @param {any} t */ t => `<article class="thread"><h3>${esc(t.path)}${t.line ? ':' + t.line : ''}</h3><div class="tags">${tag(t.isResolved ? 'Resolved' : 'Unresolved')}${t.isOutdated ? tag('Outdated') : ''}</div>
-        ${(t.comments?.nodes ?? []).map(/** @param {any} c */ c => `<p class="body-text">${esc(c.body)}</p>${link(c.url, c.author?.login ?? 'View comment')}`).join('')}
+        threads.map(/** @param {any} t */ t => `<article class="thread"><h3 class="mono">${esc(t.path)}${t.line ? ':' + t.line : ''}</h3><div class="tags">${tag(t.isResolved ? 'Resolved' : 'Unresolved', t.isResolved ? 'good' : 'warn')}${t.isOutdated ? tag('Outdated') : ''}</div>
+        ${(t.comments?.nodes ?? []).map(/** @param {any} c */ c => `<p class="body-text">${esc(plainText(c.body))}</p>${link(c.url, c.author?.login ?? 'View comment')}`).join('')}
         ${t.comments?.totalCount > t.comments?.nodes?.length ? `<p>${link(pr.url + '/files', 'View remaining comments on GitHub')}</p>` : ''}
-        ${pr.source === 'live' && t.viewerCanReply ? `<p><button data-action="reply" data-value="${esc(t.id)}">Reply to thread</button></p>` : ''}</article>`).join('')
+        ${pr.source === 'live' && t.viewerCanReply ? `<p><button type="button" data-action="reply" data-value="${esc(t.id)}">Reply to thread</button></p>` : ''}</article>`).join('')
       : '<p class="muted">Thread resolution and outdated status are unavailable in this data source.</p>') +
     (pr.submissions?.length
       ? '<h3 class="spacer">Submitted reviews</h3>' + pr.submissions.map(/** @param {any} review */ review =>
-        `<article class="thread"><div class="tags">${link(review.url, review.author || 'Review')}${tag(review.state)}</div>${review.body ? `<p class="body-text">${esc(review.body)}</p>` : ''}</article>`).join('')
+        `<article class="thread"><div class="tags">${link(review.url, review.author || 'Review')}${tag(review.state)}</div>${review.body ? `<p class="body-text">${esc(plainText(review.body))}</p>` : ''}</article>`).join('')
       : '') +
     (pr.comments?.length
       ? '<h3 class="spacer">Saved discussion</h3>' + pr.comments.map(/** @param {any} c */ c =>
         `<article class="thread"><div class="tags">${c.author ? tag(c.author) : ''}${c.state ? tag(c.state) : ''}</div>
-      <p class="body-text">${esc(c.body)}</p>${link(c.url, 'View comment')}</article>`).join('')
+        <p class="body-text">${esc(plainText(c.body))}</p>${link(c.url, 'View comment')}</article>`).join('')
       : '');
 }
 
-export function inspector() {
-  const data = getData();
+function inspectorBody() {
   const pr = state.selection;
-  if (!state.selectionURL) return empty('Choose a pull request or paste a GitHub PR URL.');
-  if (!pr) return empty('Loading pull request…');
-  if (pr.error) return `<div class="panel-inner"><p>${esc(pr.error)}</p>${link(state.selectionURL, 'Open on GitHub')}</div>`;
-  const bad = (data.github.failures ?? []).includes(pr.url);
+  if (!state.selectionURL) return emptyState('Choose a pull request to inspect it here.');
+  if (!pr) return skeletonRows(4);
+  if (pr.error) {
+    return `<div class="empty-state"><strong>${esc(pr.error)}</strong><div class="header-actions"><button type="button" data-action="pr-retry">Retry</button>${link(state.selectionURL, 'Open on GitHub')}</div></div>`;
+  }
   const tabs = ['Overview', 'Files', 'Checks', 'Review'];
+  const live = pr.source === 'live';
+  const open = pr.state === 'open';
+  const canMerge = live && open && pr.canWrite && !pr.draft && pr.mergeable !== false;
+  const actions = `${open ? '<button type="button" data-action="review">Submit review</button>' : ''}${canMerge ? '<button type="button" class="primary" data-action="merge">Merge</button>' : ''}`;
   const body = /** @type {Record<string, string>} */ ({
     Overview: `<div class="stats-inline">${tag(pr.changedFiles == null ? 'File count unknown' : pr.changedFiles + ' changed files')}${pr.additions == null ? '' : tag('+' + pr.additions, 'good')}${pr.deletions == null ? '' : tag('−' + pr.deletions, 'warn')}</div>
-    ${pr.partial ? '<p class="muted">Only summary metadata was captured for this pull request.</p>' : ''}<h3>Description</h3><p class="body-text">${esc(pr.body || 'No description available.')}</p>
-    ${pr.source === 'live' ? `<div class="toolbar spacer"><button data-action="actions-repo" data-value="${esc(pr.repo)}">Open repository Actions</button></div>` : ''}`,
+      ${pr.partial ? '<p class="muted">Only summary metadata was captured for this pull request.</p>' : ''}
+      <dl class="meta-grid">
+        <div><dt>Author</dt><dd>${esc(pr.author ?? 'Unknown')}</dd></div>
+        <div><dt>Review decision</dt><dd>${esc(pr.reviewDecision ?? 'Unavailable')}</dd></div>
+        <div><dt>Head branch</dt><dd class="mono">${esc(pr.head ?? 'Unknown')}</dd></div>
+        <div><dt>Base branch</dt><dd class="mono">${esc(pr.base ?? 'Unknown')}</dd></div>
+        <div><dt>Head commit</dt><dd class="mono">${esc(pr.sha?.slice(0, 12) ?? 'Unknown')}</dd></div>
+        <div><dt>Merge state</dt><dd>${esc(pr.mergeState ?? 'Unknown')}</dd></div>
+      </dl>
+      ${pr.head ? `<div class="copy-row"><code>${esc(pr.head)}</code>${copyButton(pr.head, 'Copy branch')}</div>` : ''}
+      ${pr.sha ? `<div class="copy-row"><code>${esc(pr.sha)}</code>${copyButton(pr.sha, 'Copy SHA')}</div>` : ''}
+      <section class="drawer-section"><h3>Description</h3><p class="body-text">${esc(plainText(pr.body) || 'No description available.')}</p></section>`,
     Files: pr.files?.length
-      ? pr.files.map(/** @param {any} file */ file => `<details class="file"><summary class="code">${esc(file.path)} ${file.additions == null ? '' : tag('+' + file.additions + ' −' + file.deletions)}</summary>${file.patch ? patch(file.patch) : empty('Patch unavailable in the loaded data.')}</details>`).join('')
-      : empty('No changed files available.'),
+      ? pr.files.map(/** @param {any} file */ file => `<details class="file"><summary class="mono">${esc(file.path)} ${file.additions == null ? '' : tag('+' + file.additions + ' −' + file.deletions)}</summary>${file.patch ? patch(file.patch) : emptyState('Patch unavailable in the loaded data.')}</details>`).join('')
+      : emptyState('No changed files available.'),
     Checks: checkRows(pr),
     Review: reviewRows(pr)
   })[state.prTab] ?? '';
-  return `<div class="inspector-title"><div class="header-actions"><span class="eyebrow">${esc(pr.repo)} #${esc(pr.number)}</span>${link(pr.url, 'GitHub')}</div><h2 class="pr-title">${esc(pr.title)}</h2>
-  ${pr.source === 'live' && pr.state === 'open' && pr.canWrite && !pr.draft && pr.mergeable !== false ? '<div class="toolbar"><button data-action="merge">Merge pull request</button></div>' : ''}
-  <div class="tags">${tag(pr.merged ? 'Merged' : pr.draft ? 'Draft' : pr.state, pr.state === 'open' ? 'good' : '')}${tag(pr.source === 'snapshot' ? 'Snapshot' : 'Live')}${bad ? tag('Observed CI failure', 'warn') : ''}${pr.mergeState ? tag(pr.mergeState) : ''}${pr.head && pr.base ? tag(pr.head + ' → ' + pr.base) : ''}</div></div>
-  <div class="tabs" aria-label="Pull request detail">${tabs.map(tab => `<button class="${state.prTab === tab ? 'active' : ''}" aria-pressed="${state.prTab === tab}" data-action="tab" data-value="${tab}">${tab}</button>`).join('')}</div><div class="panel-inner">${body}</div>`;
+  return `${actions ? `<div class="header-actions pr-drawer-bar"><div class="header-actions">${actions}</div></div>` : ''}
+    <div class="tabs pr-tabs" role="tablist" aria-label="Pull request detail">${tabs.map(tab => `<button type="button" role="tab" id="pr-tab-${tab}" aria-controls="pr-tab-panel" aria-selected="${state.prTab === tab}" class="${state.prTab === tab ? 'active' : ''}" data-action="tab" data-value="${tab}">${tab}</button>`).join('')}</div>
+    <div class="tab-panel" id="pr-tab-panel" role="tabpanel" aria-labelledby="pr-tab-${state.prTab}" tabindex="0">${body}</div>`;
+}
+
+export function renderInspector() {
+  const pr = state.selection;
+  if (!isDrawerOpen() || state.drawerKind !== 'pr') return;
+  if (!pr || pr.error) {
+    openDrawer({
+      kicker: 'Pull request', title: pr?.error ? 'Could not load pull request' : 'Pull request',
+      link: link(state.selectionURL, 'Open on GitHub'),
+      body: inspectorBody()
+    });
+    return;
+  }
+  const bad = (getData()?.github?.failures ?? []).includes(pr.url);
+  openDrawer({
+    kicker: `${pr.repo} #${pr.number}`,
+    title: pr.title,
+    tags: `${statusPill(pr.merged ? 'merged' : pr.draft ? 'draft' : pr.state)}${tag(pr.source === 'live' ? 'live' : 'snapshot')}${bad ? tag('CI failure', 'warn') : ''}${pr.mergeState ? tag(pr.mergeState) : ''}${pr.head && pr.base ? tag(pr.head + ' → ' + pr.base) : ''}`,
+    link: link(pr.url, 'Open on GitHub'),
+    body: inspectorBody()
+  });
+}
+
+/** @param {string} action @param {string} value */
+export function pullRequestsClick(action, value) {
+  if (action === 'tab') {
+    state.prTab = value || 'Overview';
+    renderInspector();
+    return;
+  }
+  if (action === 'pr-clear') {
+    state.prFilter = '';
+    state.prScope = 'open';
+    state.prSort = 'recent';
+    renderPullRequests(new URLSearchParams(location.hash.split('?')[1] ?? ''));
+    return;
+  }
+  if (action === 'pr-retry' && state.selectionURL) void readSelection(state.selectionURL);
+}
+
+/** @param {Event} event */
+export function pullRequestsInput(event) {
+  const target = /** @type {HTMLInputElement} */ (event.target);
+  if (target?.id === 'pr-search') {
+    state.prFilter = target.value;
+    renderPullRequests(new URLSearchParams(location.hash.split('?')[1] ?? ''));
+    $('#pr-search')?.focus();
+  }
+  if (target?.id === 'pr-scope') {
+    state.prScope = target.value;
+    renderPullRequests(new URLSearchParams(location.hash.split('?')[1] ?? ''));
+  }
+  if (target?.id === 'pr-sort') {
+    state.prSort = target.value;
+    renderPullRequests(new URLSearchParams(location.hash.split('?')[1] ?? ''));
+  }
+}
+
+export function refreshPullRequests() {
+  state.generation += 1;
+  state.selection = undefined;
+  state.selectionURL = undefined;
 }

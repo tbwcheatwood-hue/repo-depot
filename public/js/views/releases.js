@@ -1,6 +1,9 @@
 import { api } from '../api.js';
 import { getData, go, render, route } from '../state.js';
-import { $, dataDate, empty, esc, header, link, option, repoOptions, sourceBanner, tag } from '../utils.js';
+import {
+  $, absoluteTime, dataDate, emptyState, esc, link, option, relativeTime, repoOptions,
+  skeletonRows, tag
+} from '../utils.js';
 import { openReleaseWrite } from '../dialogs.js';
 
 const main = $('#main');
@@ -9,6 +12,8 @@ const main = $('#main');
 let release;
 /** @type {Map<string, any>} */
 const releaseViews = new Map();
+let releaseSearch = '';
+let releaseSort = 'recent';
 
 /** @param {any} catalog */
 function freshDraft(catalog) {
@@ -43,9 +48,33 @@ function editDraft(catalog, existing) {
   };
 }
 
+/** @param {string} repo @param {string} id */
+export function findRelease(repo, id) {
+  const views = [release, ...releaseViews.values()].filter(Boolean);
+  for (const view of views) {
+    const found = view?.catalog?.releases?.find(/** @param {any} row */ row => String(row.id) === String(id));
+    if (found && (!repo || view.repo === repo)) return found;
+  }
+  return undefined;
+}
+
+export function paletteReleases() {
+  const seen = new Set();
+  return [...releaseViews.values(), release].filter(Boolean).flatMap(/** @param {any} view */ view =>
+    (view.catalog?.releases ?? []).map(/** @param {any} row */ row => ({ ...row, repo: view.repo }))
+  ).filter(row => {
+    const key = row.repo + ':' + row.id;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 /** @param {any} view */
 async function fetchReleases(view) {
   view.loading = true;
+  view.catalog = undefined;
+  if (view === release && route().page === 'releases') render();
   const result = await api('/api/releases?' + new URLSearchParams({ repo: view.repo })).catch(() => ({ error: 'Could not load releases.' }));
   view.loading = false;
   view.catalog = result;
@@ -57,10 +86,22 @@ async function fetchReleases(view) {
   if (view === release && route().page === 'releases') render();
 }
 
+function filteredReleases() {
+  const catalog = release?.catalog;
+  const search = releaseSearch.trim().toLowerCase();
+  return (catalog?.releases ?? []).filter(/** @param {any} row */ row =>
+    !search || [row.name, row.tag, row.body].filter(Boolean).join(' ').toLowerCase().includes(search)
+  ).sort((a, b) => {
+    if (releaseSort === 'name') return String(a.name ?? a.tag).localeCompare(String(b.name ?? b.tag));
+    if (releaseSort === 'oldest') return new Date(a.publishedAt ?? a.createdAt ?? 0).getTime() - new Date(b.publishedAt ?? b.createdAt ?? 0).getTime();
+    return new Date(b.publishedAt ?? b.createdAt ?? 0).getTime() - new Date(a.publishedAt ?? a.createdAt ?? 0).getTime();
+  });
+}
+
 /** @param {URLSearchParams} params */
 export function renderReleases(params) {
   const data = getData();
-  const repo = params.get('repo') || data.github.repos.find(/** @param {any} item */ item => item.name === 'Temu_Borg')?.fullName || data.github.repos[0]?.fullName;
+  const repo = params.get('repo') || data.github.repos[0]?.fullName;
   if (repo && release?.repo !== repo) {
     release = releaseViews.get(repo) ?? { repo };
     releaseViews.set(repo, release);
@@ -68,17 +109,32 @@ export function renderReleases(params) {
   }
   const view = release;
   const catalog = view?.catalog;
+  const releases = filteredReleases();
 
-  main.innerHTML = header('Releases', 'Compare Git tags and prepare a GitHub release.') + sourceBanner(data.github) +
-    `<div class="toolbar spacer"><label for="release-repo">Repository</label><select id="release-repo">${repoOptions(getData().github.repos, repo ?? '')}</select></div>` +
-    (!repo ? empty('Connect GitHub to browse releases.') : !catalog ? empty('Loading tags and releases…') :
-      catalog.error ? empty(catalog.error) : `<div class="release-grid"><div>
-          ${renderComparison(view)}${renderDraft(view)}</div><aside class="panel"><div class="panel-head"><h2>Recent releases</h2>${tag(catalog.releases.length + ' loaded')}</div>
-          ${catalog.releases.map(/** @param {any} existing */ existing => `<article class="release-row"><h3>${link(existing.url, existing.name || existing.tag) || esc(existing.name || existing.tag)}</h3>
-            <div class="tags">${tag(existing.tag)}${tag(existing.draft ? 'Draft' : existing.prerelease ? 'Prerelease' : 'Published', existing.draft ? '' : 'good')}</div>
-            <small class="muted">${esc(dataDate(existing.publishedAt ?? existing.createdAt))}</small>
-            ${existing.draft && catalog.canWrite ? `<div><button data-action="release-edit" data-value="${esc(existing.id)}">Edit draft</button></div>` : ''}
-          </article>`).join('') || empty('No GitHub releases for this repository.')}</aside></div>`);
+  main.innerHTML = `<div class="view">
+    <div class="filter-bar">
+      <label for="release-repo" class="filter-label">Repository</label>
+      <select id="release-repo">${repoOptions(data.github.repos, repo ?? '')}</select>
+      <label class="sr-only" for="release-search">Search releases</label>
+      <input id="release-search" class="grow" data-filter-input placeholder="Search loaded releases" value="${esc(releaseSearch)}" autocomplete="off">
+      <select id="release-sort" aria-label="Sort releases">${[['recent', 'Newest first'], ['oldest', 'Oldest first'], ['name', 'Name']].map(([key, text]) => `<option value="${key}"${releaseSort === key ? ' selected' : ''}>${esc(text)}</option>`).join('')}</select>
+      <button type="button" class="ghost" data-action="release-clear">Clear</button>
+    </div>
+    ${!repo ? emptyState('Connect GitHub to browse releases.') : !catalog ? skeletonRows(6) : catalog.error
+      ? `<div class="empty-state"><strong>${esc(catalog.error)}</strong><button type="button" data-action="release-retry">Retry</button></div>`
+      : `<div class="release-grid"><div>
+          ${renderComparison(view)}${renderDraft(view)}</div>
+          <aside class="panel"><div class="panel-head"><h2>Recent releases</h2><span class="muted">${releases.length} of ${catalog.releases.length}</span></div>
+          ${releases.map(/** @param {any} existing */ existing => `<article class="release-row">
+            <button type="button" class="data-row" data-row data-drawer="release" data-id="${esc(existing.id)}" data-repo="${esc(repo)}">
+              <span class="row-icon" aria-hidden="true">◇</span>
+              <span class="row-main"><span class="row-title"><strong>${esc(existing.name || existing.tag)}</strong></span>
+                <span class="row-meta">${esc(existing.tag)} · ${esc(relativeTime(existing.publishedAt ?? existing.createdAt))}</span></span>
+              <span class="row-side">${tag(existing.draft ? 'Draft' : existing.prerelease ? 'Prerelease' : 'Published', existing.draft ? 'warn' : 'good')}</span>
+            </button>
+            ${existing.draft && catalog.canWrite ? `<div><button type="button" data-action="release-edit" data-value="${esc(existing.id)}">Edit draft</button></div>` : ''}
+          </article>`).join('') || emptyState(releaseSearch ? 'No releases match the search.' : 'No GitHub releases for this repository.', { action: 'release-clear', label: 'Clear filters' })}</aside></div>`}
+  </div>`;
 }
 
 /** @param {any} view */
@@ -86,15 +142,15 @@ function renderComparison(view) {
   const result = view.comparison;
   const tags = view.catalog.tags;
   return `<section class="panel"><div class="panel-head"><h2>Compare tags</h2></div><div class="panel-inner">
-      ${tags.length < 2 ? empty('At least two Git tags are required for comparison.') :
-        `<form id="compare-form" class="toolbar"><label for="compare-base">Base</label><select id="compare-base">${option('', 'Select base tag', view.base)}${tags.map(/** @param {any} tag */ tag => option(tag.name, tag.name, view.base)).join('')}</select>
-        <label for="compare-head">Head</label><select id="compare-head">${option('', 'Select head tag', view.head)}${tags.map(/** @param {any} tag */ tag => option(tag.name, tag.name, view.head)).join('')}</select>
-        <button class="primary"${view.comparing ? ' disabled' : ''}>${view.comparing ? 'Comparing…' : 'Compare'}</button></form>`}
-      ${result?.error ? empty(result.error) : result ? `<div class="tags">${tag(result.status)}${tag(result.ahead + ' ahead')}${tag(result.behind + ' behind')}${tag(result.files.length + (result.files.length === 300 ? '+ files' : ' files'))}</div>
+      ${tags.length < 2 ? emptyState('At least two Git tags are required for comparison.') :
+        `<form id="compare-form" class="toolbar"><label for="compare-base">Base</label><select id="compare-base">${option('', 'Select base tag', view.base)}${tags.map(/** @param {any} tagRow */ tagRow => option(tagRow.name, tagRow.name, view.base)).join('')}</select>
+        <label for="compare-head">Head</label><select id="compare-head">${option('', 'Select head tag', view.head)}${tags.map(/** @param {any} tagRow */ tagRow => option(tagRow.name, tagRow.name, view.head)).join('')}</select>
+        <button class="primary" type="submit"${view.comparing ? ' disabled' : ''}>${view.comparing ? 'Comparing…' : 'Compare'}</button></form>`}
+      ${result?.error ? `<p class="empty">${esc(result.error)}</p>` : result ? `<div class="tags">${tag(result.status)}${tag(result.ahead + ' ahead')}${tag(result.behind + ' behind')}${tag(result.files.length + (result.files.length === 300 ? '+ files' : ' files'))}</div>
         <p>${link(result.url, 'Full comparison on GitHub')}</p>
         <details class="file"><summary>Commits · ${result.commits.length} of ${result.total} shown</summary><ul class="comparison-list">${result.commits.map(/** @param {any} commit */ commit => `<li>${link(commit.url, commit.sha.slice(0, 8))} ${esc(commit.title)}</li>`).join('')}</ul></details>
         <details class="file"><summary>Changed files · ${result.files.length} shown</summary><ul class="comparison-list">${result.files.map(/** @param {any} file */ file => `<li><code>${esc(file.path)}</code> ${tag(file.status)} ${tag('+' + file.additions + ' −' + file.deletions)}</li>`).join('')}</ul></details>
-        ${view.catalog.canWrite ? '<button data-action="release-add-notes">Add comparison to notes</button>' : ''}` : ''}
+        ${view.catalog.canWrite ? '<button type="button" data-action="release-add-notes">Add comparison to notes</button>' : ''}` : ''}
       </div></section>`;
 }
 
@@ -105,17 +161,17 @@ function renderDraft(view) {
   const savedSha = /^[a-f0-9]{40}$/i.test(form.savedTarget ?? '') ? form.savedTarget : null;
   const savedMissing = form.savedTarget && !catalog.branches.some(/** @param {any} branch */ branch => branch.name === form.savedTarget || branch.sha === form.savedTarget);
   return `<section class="panel spacer"><div class="panel-head"><h2>${form.id ? 'Edit GitHub draft' : 'Draft a release'}</h2>
-      ${form.id ? '<button data-action="release-new">New draft</button>' : ''}</div><form class="panel-inner editor" id="release-form">
+      ${form.id ? '<button type="button" data-action="release-new">New draft</button>' : ''}</div><form class="panel-inner editor" id="release-form">
       <label for="release-title">Title</label><input id="release-title" data-draft="title" maxlength="256" required value="${esc(form.title)}" placeholder="Release title">
       <div class="release-fields"><div><label for="tag-mode">Tag source</label><select id="tag-mode">
         ${catalog.tags.length ? option('existing', 'Existing tag', form.mode) : ''}${option('new', 'Create a tag', form.mode)}</select></div>
-      ${form.mode === 'existing' ? `<div><label for="release-tag">Tag</label><select id="release-tag" data-draft="tag" required>${catalog.tags.map(/** @param {any} tag */ tag => option(tag.name, tag.name, form.tag)).join('')}</select></div>` :
+      ${form.mode === 'existing' ? `<div><label for="release-tag">Tag</label><select id="release-tag" data-draft="tag" required>${catalog.tags.map(/** @param {any} tagRow */ tagRow => option(tagRow.name, tagRow.name, form.tag)).join('')}</select></div>` :
         `<div><label for="release-tag">New tag name</label><input id="release-tag" data-draft="tag" required maxlength="240" value="${esc(form.tag)}" placeholder="v1.2.0"></div>
         <div><label for="release-target">Target commit</label><select id="release-target" data-draft="branch" required>${option('', 'Select a branch or commit', form.branch)}${catalog.branches.map(/** @param {any} branch */ branch => option(branch.name, branch.name + ' · ' + branch.sha.slice(0, 8), form.branch)).join('')}
         ${savedMissing && savedSha ? option('saved', 'Saved commit · ' + savedSha.slice(0, 8), form.branch) : ''}</select></div>`}</div>
-      <label for="release-notes">Release notes · Markdown</label><textarea id="release-notes" data-draft="body" rows="11" maxlength="50000" placeholder="What changed?">${esc(form.body)}</textarea>
+      <label for="release-notes">Release notes · Markdown</label><textarea id="release-notes" data-draft="body" rows="10" maxlength="50000" placeholder="What changed?">${esc(form.body)}</textarea>
       <label class="check-label"><input type="checkbox" data-draft="prerelease"${form.prerelease ? ' checked' : ''}> Mark as prerelease</label>
-      <div class="toolbar spacer"><button name="intent" value="release-draft">Save draft to GitHub</button><button class="primary" name="intent" value="release-publish">Publish release</button></div></form></section>`;
+      <div class="toolbar spacer"><button name="intent" value="release-draft" type="submit">Save draft to GitHub</button><button class="primary" name="intent" value="release-publish" type="submit">Publish release</button></div></form></section>`;
 }
 
 /** @param {Event} event */
@@ -124,8 +180,8 @@ export function releasesChange(event) {
   if (!input?.id || !release) return;
   if (input.id === 'release-repo') go('releases', { repo: input.value });
   if (input.id === 'compare-base' || input.id === 'compare-head') {
-    release.base = /** @type {any} */ ($('#compare-base')).value;
-    release.head = /** @type {any} */ ($('#compare-head')).value;
+    release.base = /** @type {HTMLSelectElement} */ ($('#compare-base')).value;
+    release.head = /** @type {HTMLSelectElement} */ ($('#compare-head')).value;
     release.comparison = null;
     release.comparing = false;
     release.compareRequest = undefined;
@@ -150,6 +206,15 @@ export function releasesInput(event) {
   if (!node) return;
   if (node.dataset.draft && release?.form) release.form[node.dataset.draft] = node.type === 'checkbox' ? node.checked : node.value;
   if (node.id === 'release-tag') node.setCustomValidity('');
+  if (node.id === 'release-search') {
+    releaseSearch = node.value;
+    renderReleases(route().params);
+    $('#release-search')?.focus();
+  }
+  if (node.id === 'release-sort') {
+    releaseSort = node.value;
+    renderReleases(route().params);
+  }
 }
 
 /**
@@ -158,6 +223,12 @@ export function releasesInput(event) {
  */
 export function releasesClick(action, value) {
   if (action === 'release-repo') go('releases', { repo: value });
+  if (action === 'release-clear') {
+    releaseSearch = '';
+    releaseSort = 'recent';
+    renderReleases(route().params);
+  }
+  if (action === 'release-retry' && release) void fetchReleases(release);
   if (action === 'release-edit') {
     const existing = release?.catalog?.releases?.find(/** @param {any} item */ item => String(item.id) === value && item.draft);
     if (existing && release) {
@@ -220,7 +291,7 @@ export function releasesSubmit(event) {
     if (!release) return;
     const { catalog, form, repo } = release;
     const action = /** @type {HTMLButtonElement | undefined} */ (/** @type {SubmitEvent} */ (event).submitter)?.value ?? 'release-draft';
-    const sha = form.mode === 'existing' ? catalog.tags.find(/** @param {any} tag */ tag => tag.name === form.tag)?.sha :
+    const sha = form.mode === 'existing' ? catalog.tags.find(/** @param {any} tagRow */ tagRow => tagRow.name === form.tag)?.sha :
       form.branch === 'saved' ? form.savedTarget : catalog.branches.find(/** @param {any} branch */ branch => branch.name === form.branch)?.sha;
     if (!sha) {
       const tagInput = /** @type {HTMLInputElement | null} */ ($('#release-tag'));
@@ -251,12 +322,15 @@ export async function releasesSaved(result) {
   await fetchReleases(view);
   if (view.catalog.error) return;
   if (result.release.draft && view.form.id === result.release.id &&
-      view.form.mode === 'new' && view.catalog.tags.some(/** @param {any} tag */ tag => tag.name === view.form.tag)) {
+      view.form.mode === 'new' && view.catalog.tags.some(/** @param {any} tagRow */ tagRow => tagRow.name === view.form.tag)) {
     view.form.mode = 'existing';
   }
   render();
 }
 
 export function refreshReleases() {
-  if (release) void fetchReleases(release);
+  if (release) {
+    release.catalog = undefined;
+    void fetchReleases(release);
+  }
 }

@@ -36,7 +36,9 @@ test('normalizeRepo keeps nullable fields and derives the full name', () => {
     visibility: null,
     archived: false,
     branch: null,
-    language: null
+    language: null,
+    pushedAt: null,
+    openIssues: null
   });
 });
 

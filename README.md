@@ -1,8 +1,8 @@
 # Repo Depot
 
-Repo Depot is a local GitHub workbench for people who manage more than one repository. Start with a portfolio view of reviews, failing checks, and assigned issues. Then open the pull request, workflow run, release, or deployment that needs attention.
+Repo Depot is a local GitHub workbench for people who manage more than one repository. Start with a triage dashboard for reviews, failing checks, and assigned issues. Then open the pull request, workflow run, release, or deployment that needs attention in a right-hand drawer without leaving the queue.
 
-![Repo Depot Today dashboard with a pull request activity chart and review queues](docs/images/today.jpg)
+![Repo Depot Today dashboard with a KPI strip and triage queues](docs/images/today.jpg)
 
 [Quick start](#quick-start) · [Architecture](#architecture) · [Linux desktop install](#linux-desktop-install) · [systemd user service](#systemd-user-service) · [Docker](#docker) · [Workspace tour](#workspace-tour) · [Troubleshooting](#troubleshooting)
 
@@ -52,10 +52,11 @@ The server is split into a small HTTP bootstrap, a route handler, a static-file 
 | `src/github/mutations.mjs` | Reviews, replies, merges, reruns, releases, deployment approvals |
 | `src/github/errors.mjs` | Public-safe error mapping |
 | `github.mjs` | Compatibility barrel for existing imports |
-| `public/js/app.js` | Browser entry module |
+| `public/js/app.js` | Browser entry module, routing, keyboard workflow and refresh |
 | `public/js/api.js`, `state.js`, `utils.js` | Fetch wrapper, shared state, escaping and formatting helpers |
+| `public/js/ui.js`, `palette.js`, `drawer.js` | Preferences and toasts, command palette, entity drawers |
 | `public/js/views/` | One module per view: Today, Repositories, Pull requests, Issues, Actions, Releases, Deployments |
-| `public/js/dialogs.js` | Review, merge, release and deployment approval dialogs |
+| `public/js/dialogs.js` | Review, merge, rerun, release and deployment approval dialogs |
 | `types.mjs`, `jsconfig.json` | Shared JSDoc types and lightweight JavaScript type checking |
 | `test/` | `node:test` suite for normalizers, cache, and the HTTP server |
 | `deploy/repo-depot.service` | `systemd --user` unit template |
@@ -143,33 +144,33 @@ docker run --rm -p 127.0.0.1:4174:4174 --env-file .env \
 
 ### Today and Repositories
 
-**Today** shows recent pull request activity, direct review requests, assigned issues, and observed CI failures. Click a pull request in the queue to inspect its changes and checks. The Actions panel links from repos with observed PR failures to their recent runs.
+**Today** is the triage start page. Its KPI strip summarizes open pull requests, review requests, failing checks, stale work, and assigned issues. Below it, the review queue, CI failures, issues, and recently shipped work open in a drawer, so you can inspect one item and return to the queue.
 
-**Repositories** offers a searchable grid and list. Filter by visibility or archived status, then open a repository to see its details and jump to Actions, Issues, Releases, or Deployments. Use **Ctrl+K** or **⌘K** to find a repository or paste a PR URL from anywhere in the app.
+**Repositories** offers a searchable grid or compact table. Filter by visibility, activity, or archived status, and use the density control to fit more rows. Open a repository for its description, counts, clone URL, and shortcuts to Actions, Issues, Releases, or Deployments. Use **Ctrl+K** or **⌘K** to find a repository or paste a PR URL from anywhere in the app.
 
-![Repository grid filtered to public GitHub repositories](docs/images/repositories.jpg)
+![Repository grid with repository cards and filters](docs/images/repositories.jpg)
 
 ### Pull requests
 
-Choose a pull request from Today or paste a URL in **Pull requests**. Use **Files** for changed paths and patches, **Checks** for current-head CI results, and **Review** for submitted reviews and inline discussions.
+Choose a pull request from Today or paste a URL in **Pull requests**. The right-hand inspector has **Overview**, **Files**, **Checks**, and **Review** tabs for changed paths and patches, current-head CI results, submitted reviews, and inline discussions. The queue stays visible, so you can move to another pull request with **j** and **k**.
 
 - Submit a comment, approve, or request changes from **Review**. GitHub decides which review outcomes your identity can submit.
 - Use **Reply to thread** on an eligible inline conversation.
 - Use **Merge pull request**, review the target branch and head commit, and select a supported merge method. Choose the GitHub merge queue when the target branch requires it. GitHub applies its branch protections and repository rules.
 
-![PR inspector showing a changed file and a color-coded patch](docs/images/pull-requests.jpg)
+![Pull request inspector with changed files and a color-coded patch](docs/images/pull-requests.jpg)
 
 ### Actions
 
 Choose a repository under **Actions**. Filter by workflow or result, then open a run to see its attempt, jobs, and steps. **Open job logs** takes you to GitHub. Use **Rerun failed jobs** for an eligible run. The same control appears in the PR **Checks** tab when Repo Depot can associate the run with that PR.
 
-![Actions view showing recent runs and jobs for a failed workflow](docs/images/actions.jpg)
+![Actions view showing recent workflow runs](docs/images/actions.jpg)
 
 ### Issues
 
-The **Issues** dashboard can show open, closed, or all issues across the repository catalog. Narrow to one repository or filter the loaded issues by title, label, repo, or assignee. The repository counts reflect your current filters. Select a repository in the counts panel to inspect its issues, or click an issue title to open GitHub. Use **Load more issues** to extend the results.
+The **Issues** view can show open, closed, or all issues across the repository catalog. Narrow to one repository or filter the loaded issues by title, label, repo, or assignee. The repository counts reflect your current filters. Open an issue for its metadata, labels, assignees, and a copyable link; **Open on GitHub** goes to the full discussion. Use **Load more issues** to extend the results.
 
-![Issues dashboard with filters, issue activity, and repository counts](docs/images/issues.jpg)
+![Issues view with filters, issue list, and repository counts](docs/images/issues.jpg)
 
 ### Releases
 
@@ -178,15 +179,19 @@ The **Issues** dashboard can show open, closed, or all issues across the reposit
 3. Choose an existing tag or enter a new one and select its target commit. Set the release title and mark it as a prerelease if needed.
 4. Select **Save draft to GitHub** to continue later, or **Publish release**. The confirmation shows your GitHub identity, the tag, and the exact target commit. Saved drafts can be reopened from **Recent releases**.
 
-![Releases screen comparing two Lingua-Lab tags beside recent releases and the draft editor](docs/images/releases.jpg)
+![Releases screen with tag comparison, recent releases, and the draft editor](docs/images/releases.jpg)
 
 ### Deployments
 
-Open **Deployments** to see environments across the catalog, the latest deployment attempt, and the last observed success. Select an environment for a paginated timeline with commits, statuses, and log links. The status comes from GitHub's deployment records.
+Open **Deployments** to see the environment matrix across the catalog, the latest deployment attempt, and the last observed success. Select an environment for a paginated timeline with commits, statuses, and log links. The status comes from GitHub's deployment records.
 
 **Pending approvals** lists reported waiting environments. When GitHub marks your account eligible, select **Review approval** and inspect the environment, workflow run attempt, and commit before submitting a comment and approving. Other protection rules can still apply after your approval.
 
-![Deployments dashboard showing environments and the Road-Dog merge-train history](docs/images/deployments.jpg)
+![Deployments dashboard showing the environment matrix and deployment history](docs/images/deployments.jpg)
+
+### Keyboard and appearance
+
+Press **Ctrl+K** or **⌘K** for the command palette, or **?** for the shortcut list. Use **1**–**7** to switch views, **/** to focus search, **j** and **k** to move through rows, **Enter** to open one, **r** to refresh, and **Esc** to close a drawer or dialog. The three themes (**Copper & Amber**, **Lavender & Olive**, **Neutral Slate**) and the density setting persist in local storage. Reduced-motion preferences are respected.
 
 ## Configuration
 
@@ -213,7 +218,7 @@ Copy `.env.example` and set the values you need. Repo Depot does not read `.env`
 - **Credentials** stay in the server process. The server binds to `127.0.0.1` for a single trusted local user. The browser receives no token.
 - **Writes** show the active identity and target. Repo Depot rechecks relevant state such as the PR head, workflow attempt, release draft, or pending environment before submitting. GitHub determines whether the action is allowed.
 - **Offline reads** can use a dated `data/snapshot.json` when one is available. The snapshot is optional and excluded from Git. Actions and writes require a live connection.
-- **Today** uses up to 100 GitHub search results per queue. **Actions** shows up to 50 recent runs per repository. **Issues** loads pages and applies text and assignment filters to the loaded set.
+- **Today** uses up to 100 GitHub search results per queue, loads deployments across the catalog, and loads releases for the most active repository. **Actions** shows up to 50 recent runs per repository. **Issues** loads pages and applies text and assignment filters to the loaded set.
 - **Releases** previews up to 100 commits per comparison. GitHub supplies up to 300 changed files. **Deployments** samples up to 50 configured environments and 30 recent deployments per repository. Its approval scan checks up to 30 waiting runs per repository. Open an environment to page through its history.
 - **Caching** uses ETags. A `304 Not Modified` response reuses the cached body and does not count against the GitHub rate limit. The cache has a fixed entry limit.
 
