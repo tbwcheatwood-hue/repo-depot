@@ -4,6 +4,13 @@ export const shaPattern = /^[a-f0-9]{40}$/i;
 export const rerunnable = new Set(['failure', 'timed_out', 'action_required', 'startup_failure', 'cancelled']);
 
 /** @param {string} input */
+export function parseIssue(input) {
+  const match = String(input ?? '').trim().match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/([1-9]\d*)\/?(?:[?#].*)?$/i);
+  if (!match || !Number.isSafeInteger(Number(match[2]))) return null;
+  return { repo: match[1], number: Number(match[2]), url: 'https://github.com/' + match[1] + '/issues/' + Number(match[2]) };
+}
+
+/** @param {string} input */
 export function parsePR(input) {
   const match = String(input ?? '').trim().match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)(?:\/(?:files|checks|commits)\/?)?(?:[?#].*)?\/?$/i);
   if (!match || !Number.isSafeInteger(Number(match[2]))) return null;

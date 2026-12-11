@@ -76,6 +76,7 @@ function openRepo(repo) {
         <button type="button" data-action="drawer-view" data-value="issues" data-repo="${esc(repo.fullName)}">Issues</button>
         <button type="button" data-action="drawer-view" data-value="releases" data-repo="${esc(repo.fullName)}">Releases</button>
         <button type="button" data-action="drawer-view" data-value="deployments" data-repo="${esc(repo.fullName)}">Deployments</button>
+        <button type="button" data-ai-action="ai-triage-repo" data-repo="${esc(repo.fullName)}">AI Triage</button>
       </div>`
   });
 }
@@ -96,7 +97,8 @@ function openIssue(issue) {
       <div><dt>State</dt><dd>${esc(issue.reason ?? issue.state)}</dd></div>
     </dl>
     <div class="copy-row"><code>${esc(issue.url)}</code>${copyButton(issue.url, 'Copy issue link')}</div>
-    <p class="prose">The issue description stays on GitHub. Open the issue to read the full report and discussion.</p>`
+    <p class="prose">Open the issue to read the full report and discussion.</p>
+    <div class="drawer-actions"><button type="button" data-ai-action="ai-issue-triage" data-issue="${esc(issue.url)}" data-repo="${esc(issue.repo)}">AI Triage</button><button type="button" data-ai-action="ai-issue-fix" data-issue="${esc(issue.url)}" data-repo="${esc(issue.repo)}">Open in Fix Tab</button></div>`
   });
 }
 
@@ -134,7 +136,8 @@ async function openRelease(repo, id) {
         <div><dt>Published</dt><dd title="${esc(absoluteTime(release.publishedAt))}">${esc(relativeTime(release.publishedAt))}</dd></div>
         <div><dt>Created</dt><dd title="${esc(absoluteTime(release.createdAt))}">${esc(relativeTime(release.createdAt))}</dd></div>
       </dl>
-      <section class="drawer-section"><h3>Release notes</h3><p class="prose">${esc(plainText(release.body) || 'No release notes.')}</p></section>`
+      <section class="drawer-section"><h3>Release notes</h3><p class="prose">${esc(plainText(release.body) || 'No release notes.')}</p></section>
+      <div class="drawer-actions"><button type="button" data-ai-action="ai-release-notes" data-repo="${esc(repo)}" data-tag="${esc(release.tag)}">Draft release notes</button></div>`
   });
 }
 
@@ -183,7 +186,7 @@ export function openRunData(repo, result) {
     ${run.sha ? `<div class="copy-row"><code>${esc(run.sha)}</code>${copyButton(run.sha, 'Copy SHA')}</div>` : ''}
     <section class="drawer-section"><h3>Jobs</h3><div class="job-list">${(jobs ?? []).map(/** @param {any} job */ job => `<details class="file job"><summary><span>${esc(job.name)}</span>${statusPill(runStatus(job))}</summary>
       <p>${link(job.url, 'Open job logs')}</p><ol class="steps">${(job.steps ?? []).map(/** @param {any} step */ step => `<li><span>${esc(step.name)}</span>${statusPill(runStatus(step))}</li>`).join('')}</ol></details>`).join('') || '<p class="empty">No jobs have reported yet.</p>'}</div></section>
-    <div class="drawer-actions">${canWrite && run.canRerun ? `<button type="button" data-action="rerun" data-repo="${esc(repo)}" data-value="${esc(run.id)}">Rerun failed jobs</button>` : ''}</div>`
+    <div class="drawer-actions">${canWrite && run.canRerun ? `<button type="button" data-action="rerun" data-repo="${esc(repo)}" data-value="${esc(run.id)}">Rerun failed jobs</button>` : ''}${['failure', 'timed_out', 'action_required', 'cancelled', 'startup_failure'].includes(String(run.conclusion)) ? `<button type="button" data-ai-action="ai-run-diagnose" data-repo="${esc(repo)}" data-run="${esc(run.id)}">Diagnose Failure</button><button type="button" data-ai-action="ai-run-fix" data-repo="${esc(repo)}" data-run="${esc(run.id)}" data-name="${esc(run.name)}">Send to Fix Tab</button>` : ''}</div>`
   });
 }
 
@@ -234,7 +237,7 @@ function renderDeployment() {
     <div><dt>Task</dt><dd>${esc(latest?.task ?? '—')}</dd></div>
   </dl>
   ${latest?.sha ? `<div class="copy-row"><code>${esc(latest.sha)}</code>${copyButton(latest.sha, 'Copy SHA')}</div>` : ''}
-  <div class="drawer-actions">${link(latest?.url, 'Open environment')}${link(latest?.logs, 'Deployment logs')}</div>
+  <div class="drawer-actions">${link(latest?.url, 'Open environment')}${link(latest?.logs, 'Deployment logs')}<button type="button" data-ai-action="ai-deployment-explain" data-repo="${esc(current.repo)}" data-environment="${esc(current.environment)}">Explain deployment</button></div>
   <section class="drawer-section"><h3>History · ${current.deployments.length} of ${current.total || current.deployments.length}</h3>
     <div class="panel">${current.deployments.map(/** @param {any} item */ item => `<article class="deployment-event"><span class="deployment-dot" aria-hidden="true"></span><div>
       <div class="tags">${statusPill(item.state)}${item.ref ? tag(item.ref) : ''}</div>

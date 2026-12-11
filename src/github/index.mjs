@@ -1,11 +1,11 @@
 export { portfolio } from './portfolio.mjs';
 export { inspect } from './pulls.mjs';
 export { actionsInfo } from './actions.mjs';
-export { issuesInfo } from './issues.mjs';
+export { issueInfo, issuesInfo } from './issues.mjs';
 export { compareTags, releasesInfo } from './releases.mjs';
 export { deploymentApprovals, deploymentHistory, deploymentOverview } from './deployments.mjs';
 export { mutate } from './mutations.mjs';
 export { githubError } from './errors.mjs';
-export { parsePR, validRepo, validRun, validTag } from './validation.mjs';
+export { parseIssue, parsePR, validRepo, validRun, validTag } from './validation.mjs';
 export { getRateLimit } from './client.mjs';
 export { owner } from './config.mjs';

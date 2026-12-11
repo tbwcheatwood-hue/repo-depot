@@ -33,13 +33,16 @@ function filtered() {
 /** @param {any} repo */
 function repoCard(repo) {
   const stats = repoStats(repo);
-  return `<button type="button" class="repo-card" data-row data-drawer="repo" data-id="${esc(repo.fullName)}">
-    <span class="card-top"><span class="tags"><span class="language-dot" data-language="${esc(repo.language)}"></span>${tag(repo.visibility ?? 'visibility unknown')}</span>${repo.archived ? tag('archived', 'warn') : ''}</span>
-    <span><span class="repo-name">${esc(repo.name)}</span><small class="muted">${esc(repo.fullName)}</small></span>
-    ${repo.description ? `<span class="repo-desc">${esc(repo.description)}</span>` : ''}
-    <span class="tags">${tag(repo.branch ?? 'branch unknown')}${stats.failures.length ? statusPill('failure', stats.failures.length + ' failing') : ''}</span>
-    <span class="card-foot"><span title="${esc(repo.pushedAt ?? '')}">${esc(repo.pushedAt ? 'Pushed ' + relativeTime(repo.pushedAt) : 'Push time unavailable')}</span><span>${stats.open.length} PR · ${repo.openIssues ?? stats.issues.length} issues</span></span>
-  </button>`;
+  return `<article class="repo-card-wrap">
+    <button type="button" class="repo-card" data-row data-drawer="repo" data-id="${esc(repo.fullName)}">
+      <span class="card-top"><span class="tags"><span class="language-dot" data-language="${esc(repo.language)}"></span>${tag(repo.visibility ?? 'visibility unknown')}</span>${repo.archived ? tag('archived', 'warn') : ''}</span>
+      <span><span class="repo-name">${esc(repo.name)}</span><small class="muted">${esc(repo.fullName)}</small></span>
+      ${repo.description ? `<span class="repo-desc">${esc(repo.description)}</span>` : ''}
+      <span class="tags">${tag(repo.branch ?? 'branch unknown')}${stats.failures.length ? statusPill('failure', stats.failures.length + ' failing') : ''}</span>
+      <span class="card-foot"><span title="${esc(repo.pushedAt ?? '')}">${esc(repo.pushedAt ? 'Pushed ' + relativeTime(repo.pushedAt) : 'Push time unavailable')}</span><span>${stats.open.length} PR · ${repo.openIssues ?? stats.issues.length} issues</span></span>
+    </button>
+    <div class="ai-card-action"><button type="button" class="ai-inline-action" data-ai-action="ai-triage-repo" data-repo="${esc(repo.fullName)}">Triage</button></div>
+  </article>`;
 }
 
 /** @param {any} repo */
@@ -53,6 +56,7 @@ function repoRow(repo) {
     <td class="num">${stats.open.length}</td>
     <td class="num">${repo.openIssues ?? stats.issues.length}</td>
     <td>${stats.failures.length ? statusPill('failure', String(stats.failures.length)) : statusPill('success', 'clear')}</td>
+    <td><button type="button" class="ai-table-action" data-ai-action="ai-triage-repo" data-repo="${esc(repo.fullName)}">Triage</button></td>
   </tr>`;
 }
 
@@ -93,7 +97,7 @@ export function renderRepoResults() {
   }
   container.innerHTML = state.repoMode === 'grid'
     ? `<div class="repo-grid">${results.map(repoCard).join('')}</div>`
-    : `<div class="panel table-scroll"><table><thead><tr><th>Repository</th><th>Visibility</th><th>Branch</th><th>Last push</th><th>Open PRs</th><th>Issues</th><th>CI</th></tr></thead><tbody>${results.map(repoRow).join('')}</tbody></table></div>`;
+    : `<div class="panel table-scroll"><table><thead><tr><th>Repository</th><th>Visibility</th><th>Branch</th><th>Last push</th><th>Open PRs</th><th>Issues</th><th>CI</th><th>AI</th></tr></thead><tbody>${results.map(repoRow).join('')}</tbody></table></div>`;
 }
 
 /** @param {string} action @param {string} value */

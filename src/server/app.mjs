@@ -8,8 +8,10 @@ import {
   githubError,
   getRateLimit,
   inspect,
+  issueInfo,
   issuesInfo,
   mutate,
+  parseIssue,
   parsePR,
   portfolio,
   releasesInfo,
@@ -17,6 +19,8 @@ import {
   validRun
 } from '../github/index.mjs';
 import { TtlCache } from '../github/cache.mjs';
+import { handleAiRequest } from '../ai/index.mjs';
+import { handleGitRequest } from '../git/index.mjs';
 import { sendStatic } from './static.mjs';
 
 /**
@@ -175,6 +179,12 @@ export function createRepoDepotServer({ port = Number(process.env.PORT || 4174),
         if (!current) await refresh();
         return json(res, await inspect(pr));
       }
+      if (req.method === 'GET' && url.pathname === '/api/issue') {
+        const issue = parseIssue(url.searchParams.get('url') ?? '');
+        if (!issue || !validRepo(issue.repo)) return json(res, { error: 'Enter a GitHub issue URL.' }, 400);
+        if (!current) await refresh();
+        return json(res, await issueInfo(issue));
+      }
       if (req.method === 'GET' && url.pathname === '/api/actions') {
         const repo = url.searchParams.get('repo');
         const id = url.searchParams.get('id');
@@ -217,6 +227,9 @@ export function createRepoDepotServer({ port = Number(process.env.PORT || 4174),
         const names = repo ? [repo] : catalog;
         return json(res, await cachedDeployment(url.pathname + ':' + (repo || '*'), () => lookup(names)));
       }
+
+      if (await handleAiRequest(req, res, url)) return;
+      if (await handleGitRequest(req, res, url)) return;
 
       const action = url.pathname.match(/^\/api\/write\/(review|reply|rerun|merge|release-draft|release-publish|deployment-approve)$/)?.[1];
       if (req.method === 'POST' && action) {

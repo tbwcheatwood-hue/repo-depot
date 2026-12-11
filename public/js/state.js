@@ -5,10 +5,11 @@ export const routes = {
   issues: 'Issues',
   actions: 'Actions',
   releases: 'Releases',
-  deployments: 'Deployments'
+  deployments: 'Deployments',
+  fix: 'Fix'
 };
 
-export const routeOrder = ['today', 'repositories', 'pull-requests', 'issues', 'actions', 'releases', 'deployments'];
+export const routeOrder = ['today', 'repositories', 'pull-requests', 'issues', 'actions', 'releases', 'deployments', 'fix'];
 
 export const state = {
   /** @type {any} */
@@ -50,7 +51,11 @@ export const state = {
   /** @type {string | undefined} */
   drawerKind: undefined,
   /** @type {string | undefined} */
-  drawerValue: undefined
+  drawerValue: undefined,
+  /** @type {any} */
+  fixContext: undefined,
+  /** @type {{ status?: any, loading?: boolean }} */
+  ai: { status: undefined, loading: false }
 };
 
 /** @type {() => void} */

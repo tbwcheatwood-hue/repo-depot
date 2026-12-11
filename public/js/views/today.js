@@ -1,5 +1,6 @@
 import { api } from '../api.js';
 import { getData, state } from '../state.js';
+import { mountDailyBrief } from '../ai-ui.js';
 import {
   $, absoluteTime, ageClass, emptyState, esc, labelChips, relativeTime, skeletonRows,
   sourceBanner, statusPill, tag
@@ -68,6 +69,7 @@ export function renderToday() {
   main.innerHTML = `<div class="view">
     <div class="section-head"><div><span class="eyebrow">${esc(date)}</span><h2 class="today-heading">Needs your attention first</h2></div><button type="button" class="ghost" data-action="refresh-current">Refresh</button></div>
     ${sourceBanner(hub)}
+    <div id="ai-daily-brief" class="spacer"></div>
     <div class="kpi-grid">
       <button type="button" class="kpi" data-action="page" data-value="pull-requests"><span>Open pull requests</span><strong>${prs.length}</strong><small>${review.length} review requests</small></button>
       <button type="button" class="kpi ${failures.length ? 'hot' : ''}" data-action="today-filter" data-value="failing"><span>Check failures</span><strong>${failures.length}</strong><small>${hub.checksSampled ?? 0} PRs sampled</small></button>
@@ -93,6 +95,7 @@ export function renderToday() {
     </div>
     <section class="panel spacer"><div class="panel-head"><h2>Recent shipped</h2><span class="muted">Releases and deployments</span></div><div id="today-shipped">${shipped.loading || !shipped.key ? skeletonRows(3) : ''}</div></section>
   </div>`;
+  mountDailyBrief($('#ai-daily-brief'));
   void loadShipped();
   renderShipped();
 }

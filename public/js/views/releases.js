@@ -132,7 +132,7 @@ export function renderReleases(params) {
                 <span class="row-meta">${esc(existing.tag)} · ${esc(relativeTime(existing.publishedAt ?? existing.createdAt))}</span></span>
               <span class="row-side">${tag(existing.draft ? 'Draft' : existing.prerelease ? 'Prerelease' : 'Published', existing.draft ? 'warn' : 'good')}</span>
             </button>
-            ${existing.draft && catalog.canWrite ? `<div><button type="button" data-action="release-edit" data-value="${esc(existing.id)}">Edit draft</button></div>` : ''}
+            ${existing.draft && catalog.canWrite ? `<div class="release-row-actions"><button type="button" data-action="release-edit" data-value="${esc(existing.id)}">Edit draft</button><button type="button" data-ai-action="ai-release-notes" data-repo="${esc(repo)}" data-tag="${esc(existing.tag)}">AI notes</button></div>` : `<div class="release-row-actions"><button type="button" data-ai-action="ai-release-notes" data-repo="${esc(repo)}" data-tag="${esc(existing.tag)}">AI notes</button></div>`}
           </article>`).join('') || emptyState(releaseSearch ? 'No releases match the search.' : 'No GitHub releases for this repository.', { action: 'release-clear', label: 'Clear filters' })}</aside></div>`}
   </div>`;
 }
@@ -141,7 +141,7 @@ export function renderReleases(params) {
 function renderComparison(view) {
   const result = view.comparison;
   const tags = view.catalog.tags;
-  return `<section class="panel"><div class="panel-head"><h2>Compare tags</h2></div><div class="panel-inner">
+  return `<section class="panel"><div class="panel-head"><h2>Compare tags</h2><div class="header-actions"><button type="button" class="ai-inline-action" data-ai-action="ai-release-notes" data-repo="${esc(view.repo)}" data-base="${esc(view.base ?? '')}" data-head="${esc(view.head ?? '')}">Draft release notes</button></div></div><div class="panel-inner">
       ${tags.length < 2 ? emptyState('At least two Git tags are required for comparison.') :
         `<form id="compare-form" class="toolbar"><label for="compare-base">Base</label><select id="compare-base">${option('', 'Select base tag', view.base)}${tags.map(/** @param {any} tagRow */ tagRow => option(tagRow.name, tagRow.name, view.base)).join('')}</select>
         <label for="compare-head">Head</label><select id="compare-head">${option('', 'Select head tag', view.head)}${tags.map(/** @param {any} tagRow */ tagRow => option(tagRow.name, tagRow.name, view.head)).join('')}</select>

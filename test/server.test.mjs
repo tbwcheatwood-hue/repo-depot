@@ -127,6 +127,15 @@ async function fakeGitHub(input, init = {}) {
 
   if (path === '/repos/octo/demo') return json(repo);
   if (path === '/repos/octo/demo/issues') return json([issue]);
+  if (path === '/repos/octo/demo/issues/3') return json({ ...issue, body: 'Steps to reproduce' });
+  if (path === '/repos/octo/demo/issues/3/comments') {
+    return json([{
+      user: { login: 'octo' },
+      body: 'I can reproduce this.',
+      html_url: 'https://github.com/octo/demo/issues/3#issuecomment-1',
+      created_at: '2026-12-10T00:00:00Z'
+    }]);
+  }
   if (path === '/repos/octo/demo/pulls/7') {
     return json({
       ...pull,
@@ -317,6 +326,9 @@ test('serves the module entry, styles and static assets', async () => {
   const html = await index.text();
   assert.match(html, /Repo Depot/);
   assert.match(html, /\/js\/app\.js/);
+  assert.match(html, /\/css\/fix\.css/);
+  assert.match(html, /data-page="fix"/);
+  assert.match(html, /id="ai-pill-slot"/);
 
   const module = await get('/js/app.js');
   assert.equal(module.status, 200);
@@ -352,6 +364,20 @@ test('validates pull request, issue and release routes', async () => {
   const badRelease = await get('/api/releases?repo=bad');
   assert.equal(badRelease.status, 400);
   assert.deepEqual(await badRelease.json(), { error: 'Select a repository.' });
+
+  const badIssueUrl = await get('/api/issue?url=' + encodeURIComponent('https://example.com/x/issues/1'));
+  assert.equal(badIssueUrl.status, 400);
+  assert.deepEqual(await badIssueUrl.json(), { error: 'Enter a GitHub issue URL.' });
+});
+
+test('issue detail returns the body and comments for the Fix tab', async () => {
+  const response = await get('/api/issue?url=' + encodeURIComponent('https://github.com/octo/demo/issues/3'));
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.issue.number, 3);
+  assert.equal(body.issue.body, 'Steps to reproduce');
+  assert.equal(body.comments[0].author, 'octo');
+  assert.equal(body.comments[0].body, 'I can reproduce this.');
 });
 
 test('pull request inspector returns live detail with checks and files', async () => {

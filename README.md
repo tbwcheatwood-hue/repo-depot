@@ -4,7 +4,7 @@ Repo Depot is a local GitHub workbench for people who manage more than one repos
 
 ![Repo Depot Today dashboard with a KPI strip and triage queues](docs/images/today.jpg)
 
-[Quick start](#quick-start) · [Architecture](#architecture) · [Linux desktop install](#linux-desktop-install) · [systemd user service](#systemd-user-service) · [Docker](#docker) · [Workspace tour](#workspace-tour) · [Troubleshooting](#troubleshooting)
+[Quick start](#quick-start) · [Local AI and Fix](#local-ai-and-fix) · [Architecture](#architecture) · [Linux desktop install](#linux-desktop-install) · [systemd user service](#systemd-user-service) · [Docker](#docker) · [Workspace tour](#workspace-tour) · [Troubleshooting](#troubleshooting)
 
 ## Quick start
 
@@ -35,6 +35,25 @@ npm test
 # equivalent to: node --test test/**/*.test.mjs
 ```
 
+## Local AI and Fix
+
+The **Fix** tab works with a model that runs on this machine. LM Studio and Ollama are both supported. Start one of them before you open the tab:
+
+- LM Studio at `http://127.0.0.1:1234/v1`, or
+- Ollama at `http://127.0.0.1:11434`.
+
+Open the gear beside the **LM Studio** / **Ollama** pill in the top bar. Choose the provider, endpoint, and model. The app probes both providers on demand, so either can be used without a restart. Settings and the local workspace root are stored in `.repo-depot.local.json` in the checkout. This file is gitignored and never leaves the machine.
+
+The default workspace root is the parent folder of `repo-depot`. Repo Depot scans that folder for Git repositories and maps them to GitHub `owner/repo` entries by their `origin` remote. Open **Fix** to link a folder that is outside the workspace, clone a mapped repository, or change the root in **AI & Workspace Settings**.
+
+**Fix** has three modes:
+
+- **Fix Issues** loads an open issue (or a pasted error log), sends selected file contents and the working-tree diff to the local model, streams a diagnosis, and shows the proposed files or patch before you apply it. **Run Check** runs a bounded, allowlisted command such as `npm test` and shows its output.
+- **Triage This Repo** combines open issues and pull requests, failing workflow runs, the latest release, and local branch state into a prioritized plan. Its handoffs open the issue in **Fix Issues** or the branch in **Commit, Merge & Push**.
+- **Commit, Merge & Push** stages the checked files, creates a commit with an AI-assisted message, optionally merges into the selected target branch, and optionally pushes. It reports each step and offers **Abort Merge** after a conflict.
+
+The same local model powers the **AI Daily Brief** on Today and the AI actions in Repositories, Issues, Pull Requests, Actions, Releases, and Deployments. All Git commands run with argument arrays, and every file read or write is confined to the resolved repository root. Nothing is sent to a remote AI service.
+
 ## Architecture
 
 The server is split into a small HTTP bootstrap, a route handler, a static-file layer, and focused GitHub modules. `github.mjs` remains as a thin compatibility barrel.
@@ -51,11 +70,16 @@ The server is split into a small HTTP bootstrap, a route handler, a static-file 
 | `src/github/portfolio.mjs` | Today payload with snapshot/offline fallback |
 | `src/github/mutations.mjs` | Reviews, replies, merges, reruns, releases, deployment approvals |
 | `src/github/errors.mjs` | Public-safe error mapping |
+| `src/ai/` | Local LM Studio and Ollama client, SSE streaming, provider probing, settings |
+| `src/git/` | Workspace discovery, status, contained writes, checks, and the commit/merge/push pipeline |
+| `src/local-settings.mjs` | Serialized local settings file for AI and workspace configuration |
 | `github.mjs` | Compatibility barrel for existing imports |
 | `public/js/app.js` | Browser entry module, routing, keyboard workflow and refresh |
 | `public/js/api.js`, `state.js`, `utils.js` | Fetch wrapper, shared state, escaping and formatting helpers |
 | `public/js/ui.js`, `palette.js`, `drawer.js` | Preferences and toasts, command palette, entity drawers |
-| `public/js/views/` | One module per view: Today, Repositories, Pull requests, Issues, Actions, Releases, Deployments |
+| `public/js/views/` | One module per view: Today, Repositories, Pull requests, Issues, Actions, Releases, Deployments, Fix |
+| `public/js/ai-ui.js` | Top-bar AI pill, settings dialog, streaming result panel, and AI actions for the existing views |
+| `public/js/fix-bridge.js` | Cross-view handoff into the Fix tab |
 | `public/js/dialogs.js` | Review, merge, rerun, release and deployment approval dialogs |
 | `types.mjs`, `jsconfig.json` | Shared JSDoc types and lightweight JavaScript type checking |
 | `test/` | `node:test` suite for normalizers, cache, and the HTTP server |
@@ -68,7 +92,9 @@ The frontend uses native ES modules and is served directly from `public/`. There
 
 - `GET /api/health` returns the app name, revision, uptime in seconds, and the last observed GitHub rate-limit status.
 - `GET|POST /api/dashboard` returns the portfolio payload; `POST` forces a refresh.
-- `GET /api/pr`, `/api/actions`, `/api/issues`, `/api/releases`, `/api/compare-tags`, `/api/deployments`, `/api/deployment-history`, `/api/deployment-approvals`.
+- `GET /api/pr`, `/api/issue`, `/api/actions`, `/api/issues`, `/api/releases`, `/api/compare-tags`, `/api/deployments`, `/api/deployment-history`, `/api/deployment-approvals`.
+- `GET /api/ai/status`, `POST /api/ai/config`, `POST /api/ai/stream` (SSE), and `POST /api/ai/complete`.
+- `GET /api/git/workspace`, `/api/git/status`, `/api/git/file`; `POST /api/git/workspace`, `/api/git/apply`, `/api/git/run-check`, `/api/git/commit-merge-push`, `/api/git/abort-merge`.
 - `POST /api/write/{review,reply,rerun,merge,release-draft,release-publish,deployment-approve}`.
 
 All errors are JSON `{ "error": "..." }` with an HTTP status. Stack traces are never sent to the browser.
@@ -189,9 +215,13 @@ Open **Deployments** to see the environment matrix across the catalog, the lates
 
 ![Deployments dashboard showing the environment matrix and deployment history](docs/images/deployments.jpg)
 
+### Fix
+
+Open **Fix** from the left rail or press **8**. The context bar shows the selected repository, local path, branch, dirty-file count, and active local model. Use **Fix Issues** to diagnose a bug, **Triage This Repo** for a prioritized plan, or **Commit, Merge & Push** to ship reviewed changes. Every action streams its output and has a **Stop** control. A model that is still loading can take up to three minutes on the first request; the UI stays responsive and lets you cancel.
+
 ### Keyboard and appearance
 
-Press **Ctrl+K** or **⌘K** for the command palette, or **?** for the shortcut list. Use **1**–**7** to switch views, **/** to focus search, **j** and **k** to move through rows, **Enter** to open one, **r** to refresh, and **Esc** to close a drawer or dialog. The three themes (**Copper & Amber**, **Lavender & Olive**, **Neutral Slate**) and the density setting persist in local storage. Reduced-motion preferences are respected.
+Press **Ctrl+K** or **⌘K** for the command palette, or **?** for the shortcut list. Use **1**–**8** to switch views, **/** to focus search, **j** and **k** to move through rows, **Enter** to open one, **r** to refresh, and **Esc** to close a drawer or dialog. The three themes (**Copper & Amber**, **Lavender & Olive**, **Neutral Slate**) and the density setting persist in local storage. Reduced-motion preferences are respected.
 
 ## Configuration
 
@@ -206,6 +236,11 @@ Copy `.env.example` and set the values you need. Repo Depot does not read `.env`
 | `GITHUB_API_URL` | API base URL. Defaults to `https://api.github.com`. |
 | `REPO_DEPOT_SNAPSHOT` | Optional path to a local JSON snapshot for offline reads. |
 | `REPO_DEPOT_DEBUG` | Set to `1` to print portfolio connection errors to the server log. |
+| `AI_PROVIDER` | Initial local AI provider: `lmstudio` or `ollama`. |
+| `LM_STUDIO_URL` | LM Studio endpoint. Defaults to `http://127.0.0.1:1234/v1`. |
+| `OLLAMA_URL` | Ollama endpoint. Defaults to `http://127.0.0.1:11434`. |
+| `AI_MODEL` | Initial model name. Defaults to the first model the active provider reports. |
+| `REPO_DEPOT_WORKSPACE` | Initial local workspace root. Defaults to the checkout's parent folder. |
 | `REPO_DEPOT_REQUEST_TIMEOUT_MS` | Per-request timeout. Defaults to `15000`. |
 | `REPO_DEPOT_HTTP_RETRIES` | Retries for transient network and `5xx` failures. Defaults to `2`. |
 | `REPO_DEPOT_CACHE_TTL_MS` | GET cache lifetime. Defaults to `10000`. |
@@ -230,6 +265,10 @@ Copy `.env.example` and set the values you need. Repo Depot does not read `.env`
 | The server reports 403 `Local requests only` | Open the app through `127.0.0.1` or `localhost`, not a LAN address. |
 | A repository or action is missing | Check access in GitHub under the same account. Write controls depend on repository permissions, PR state, and deployment protection rules. |
 | The desktop shortcut does not open the app | Check `${XDG_STATE_HOME:-$HOME/.local/state}/repo-depot/port-4174.log`. Make sure Node.js is available to the launcher and port 4174 is free or already serving Repo Depot. |
+| The top bar shows **Offline** or **Configure Local AI** | Start LM Studio or Ollama, open **AI & Workspace Settings**, and select **Test Connection**. Check the endpoint and model name. |
+| The local model returns no text | Choose a model that supports chat completions, not an embedding-only model. Reasoning models can use many tokens before they answer; increase **Max tokens** or select a smaller instruct model. |
+| **Fix** says a repository is not linked | Set the workspace root in **AI & Workspace Settings**, link the local folder, or clone the repository into the workspace. |
+| A Git check or ship action is rejected | Check the branch name, unresolved merge, selected files, and the allowlisted check command. Use **Abort Merge** to recover from a conflict. |
 | A request reports stale state | Refresh and review the current commit, run attempt, release draft, or approval target before submitting again. |
 | GitHub's response could not be confirmed | Open the linked destination on GitHub and check whether the action completed before retrying. |
 | A test fails only on one Node version | Use Node.js 22 or later. The test script uses the built-in glob support in `node --test`. |

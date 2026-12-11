@@ -4,6 +4,9 @@ import { $, emptyState, relativeTime, skeletonRows, skeletonToday } from './util
 import { openWrite, setAfterWrite, submitWrite } from './dialogs.js';
 import { bindPalette, configurePalette, openPalette } from './palette.js';
 import { bindDrawer, openEntity } from './drawer.js';
+import { initAiUi } from './ai-ui.js';
+import { fixContextFromParams } from './fix-bridge.js';
+import { initFixView, renderFixView } from './views/fix.js';
 import {
   banner, closeDialog, closeDrawer, copyText, hideBanner, isDrawerOpen, loadPreferences,
   openDialog, runBannerRetry, setDensity, setLoading, setTheme, toast, toggleDensity
@@ -54,6 +57,7 @@ function render() {
   if (page === 'releases') renderReleases(params);
   if (page === 'deployments') renderDeployments(params);
   if (page === 'pull-requests') renderPullRequests(params);
+  if (page === 'fix') renderFixView(main, fixContextFromParams(params));
   updateShell();
 }
 
@@ -361,7 +365,7 @@ document.addEventListener('keydown', event => {
     focusedRow.click();
     return;
   }
-  if (event.key >= '1' && event.key <= '7') {
+  if (event.key >= '1' && event.key <= '8') {
     event.preventDefault();
     go(routeOrder[Number(event.key) - 1]);
     return;
@@ -408,7 +412,9 @@ configurePalette({
 });
 bindPalette();
 bindDrawer();
+initFixView();
 loadPreferences();
+void initAiUi();
 window.addEventListener('hashchange', () => {
   const url = route().params.get('url');
   if (!(state.drawerKind === 'pr' && url && url === state.drawerValue)) closeDrawer();

@@ -148,7 +148,7 @@ function inspectorBody() {
   const live = pr.source === 'live';
   const open = pr.state === 'open';
   const canMerge = live && open && pr.canWrite && !pr.draft && pr.mergeable !== false;
-  const actions = `${open ? '<button type="button" data-action="review">Submit review</button>' : ''}${canMerge ? '<button type="button" class="primary" data-action="merge">Merge</button>' : ''}`;
+  const actions = `<button type="button" data-ai-action="ai-pr-review">AI Code Review</button>${open ? '<button type="button" data-action="review">Submit review</button>' : ''}${canMerge ? '<button type="button" class="primary" data-action="merge">Merge</button>' : ''}`;
   const body = /** @type {Record<string, string>} */ ({
     Overview: `<div class="stats-inline">${tag(pr.changedFiles == null ? 'File count unknown' : pr.changedFiles + ' changed files')}${pr.additions == null ? '' : tag('+' + pr.additions, 'good')}${pr.deletions == null ? '' : tag('−' + pr.deletions, 'warn')}</div>
       ${pr.partial ? '<p class="muted">Only summary metadata was captured for this pull request.</p>' : ''}
