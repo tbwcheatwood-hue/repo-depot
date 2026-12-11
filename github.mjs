@@ -186,6 +186,115 @@ export async function issuesInfo({ repo, state, page, catalog }) {
   return { issues, more: batch.length === 100, page };
 }
 
+const deploymentFields = `id commitOid createdAt updatedAt state latestEnvironment originalEnvironment
+  description task ref { name } creator { login }
+  latestStatus { state description environmentUrl logUrl createdAt }`;
+const deploymentOrder = 'orderBy:{field:CREATED_AT,direction:DESC}';
+
+function summarizeDeployment(deployment) {
+  return {
+    id: deployment.id, sha: deployment.commitOid, ref: deployment.ref?.name, actor: deployment.creator?.login,
+    environment: deployment.latestEnvironment ?? deployment.originalEnvironment,
+    state: (deployment.latestStatus?.state ?? deployment.state ?? 'unknown').toLowerCase(),
+    description: deployment.latestStatus?.description ?? deployment.description, task: deployment.task,
+    url: deployment.latestStatus?.environmentUrl, logs: deployment.latestStatus?.logUrl,
+    createdAt: deployment.createdAt, updatedAt: deployment.latestStatus?.createdAt ?? deployment.updatedAt
+  };
+}
+
+async function mapBatches(items, width, work) {
+  const result = [];
+  for (let offset = 0; offset < items.length; offset += width) {
+    result.push(...await Promise.all(items.slice(offset, offset + width).map(work)));
+  }
+  return result;
+}
+
+export async function deploymentOverview(repos) {
+  if (!viewer) return { error: 'Connect GitHub CLI and refresh to load deployments.' };
+  const chunks = [];
+  for (let offset = 0; offset < repos.length; offset += 10) chunks.push(repos.slice(offset, offset + 10));
+  const results = await mapBatches(chunks, 3, async names => {
+    const fields = names.map((repo, index) => {
+      const [namespace, name] = repo.split('/');
+      return `r${index}:repository(owner:${JSON.stringify(namespace)},name:${JSON.stringify(name)}) {
+        environments(first:50) { totalCount nodes { name latestCompletedDeployment { ${deploymentFields} } } }
+        deployments(first:30,${deploymentOrder}) { totalCount nodes { ${deploymentFields} } }
+      }`;
+    });
+    const response = await api('graphql', '-f', 'query=query {' + fields.join('\n') + '}').catch(() => null);
+    return names.map((repo, index) => {
+      const repository = response?.data?.['r' + index];
+      if (!repository) return { repo, unavailable: true, environments: [] };
+      const groups = new Map();
+      for (const environment of repository.environments.nodes) groups.set(environment.name, []);
+      const recent = repository.deployments.nodes.map(summarizeDeployment);
+      for (const deployment of recent) {
+        if (!deployment.environment) continue;
+        if (!groups.has(deployment.environment)) groups.set(deployment.environment, []);
+        groups.get(deployment.environment).push(deployment);
+      }
+      for (const { name, latestCompletedDeployment } of repository.environments.nodes) {
+        if (!latestCompletedDeployment) continue;
+        const deployments = groups.get(name);
+        if (!deployments.some(deployment => deployment.id === latestCompletedDeployment.id)) deployments.push(summarizeDeployment(latestCompletedDeployment));
+      }
+      return { repo, limited: repository.environments.totalCount > 50 || repository.deployments.totalCount > 30,
+        environments: [...groups].map(([name, deployments]) => {
+          deployments.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          return { name, latest: deployments[0], successful: deployments.find(item => ['success', 'active'].includes(item.state)) };
+        }) };
+    });
+  });
+  return { repos: results.flat() };
+}
+
+const deploymentHistoryQuery = `query($owner:String!,$repo:String!,$environment:String!,$cursor:String) {
+  repository(owner:$owner,name:$repo) {
+    deployments(first:25,after:$cursor,environments:[$environment],${deploymentOrder}) {
+      totalCount pageInfo { hasNextPage endCursor } nodes { ${deploymentFields} }
+    }
+  }
+}`;
+
+export async function deploymentHistory(repo, environment, cursor) {
+  if (!viewer) return { error: 'Connect GitHub CLI and refresh to load deployment history.' };
+  const [namespace, name] = repo.split('/');
+  const args = ['graphql', '-f', 'query=' + deploymentHistoryQuery, '-f', 'owner=' + namespace,
+    '-f', 'repo=' + name, '-f', 'environment=' + environment];
+  if (cursor) args.push('-f', 'cursor=' + cursor);
+  const history = (await api(...args))?.data?.repository?.deployments;
+  if (!history) reject('GitHub did not return history for that environment.', 404);
+  return { deployments: history.nodes.map(summarizeDeployment), total: history.totalCount,
+    cursor: history.pageInfo.hasNextPage ? history.pageInfo.endCursor : null };
+}
+
+const pendingRoute = (repo, id) => 'repos/' + repo + '/actions/runs/' + id + '/pending_deployments';
+
+export async function deploymentApprovals(repos) {
+  if (!viewer) return { error: 'Connect GitHub CLI and refresh to load approval requests.' };
+  const results = await mapBatches(repos, 6, async repo => {
+    try {
+      const result = await api('repos/' + repo + '/actions/runs?status=waiting&per_page=30');
+      const pending = await mapBatches(result.workflow_runs, 3, async run => {
+        try {
+          const environments = await api(pendingRoute(repo, run.id));
+          return environments.map(entry => ({
+            repo, run: run.id, title: run.display_title ?? run.name, attempt: run.run_attempt,
+            sha: run.head_sha, branch: run.head_branch, url: run.html_url,
+            id: entry.environment.id, environment: entry.environment.name,
+            canApprove: entry.current_user_can_approve === true,
+            waitMinutes: entry.wait_timer, waitStartedAt: entry.wait_timer_started_at
+          }));
+        } catch { return null; }
+      });
+      return { repo, limited: result.total_count > 30 || pending.includes(null), requests: pending.flat().filter(Boolean) };
+    } catch { return { repo, limited: true, requests: [] }; }
+  });
+  return { viewer, requests: results.flatMap(result => result.requests),
+    incomplete: results.filter(result => result.limited).map(result => result.repo) };
+}
+
 function releaseVersion(release) {
   return createHash('sha256').update(JSON.stringify([
     release.draft, release.prerelease, release.tag_name, release.target_commitish,
@@ -267,6 +376,7 @@ export async function mutate(action, input) {
   if (!viewer || actor.toLowerCase() !== owner.toLowerCase() || actor !== input.actor) {
     reject('The active GitHub account changed. Refresh before submitting.', 403);
   }
+  if (action === 'deployment-approve') return await approveDeployment(input);
   if (action === 'release-draft' || action === 'release-publish') return await writeRelease(action, input);
   if (action === 'rerun') {
     if (!validRepo(input.repo) || !validRun(input.id) || !Number.isSafeInteger(input.attempt)) reject('Invalid workflow run.', 400);
@@ -327,6 +437,23 @@ export async function mutate(action, input) {
       'GitHub accepted the queue request. Check the pull request for its result.', url: pr.url };
   }
   reject('Unknown action.', 404);
+}
+
+async function approveDeployment(input) {
+  if (!validRepo(input.repo) || !validRun(input.run) || !validRun(input.id) ||
+      !Number.isSafeInteger(input.attempt) || !shaPattern.test(input.sha ?? '') ||
+      typeof input.environment !== 'string' || typeof input.comment !== 'string' ||
+      !input.comment.trim() || input.comment.length > 1000) reject('Provide an approval comment and a valid deployment target.', 400);
+  const path = pendingRoute(input.repo, input.run);
+  const [run, pending] = await Promise.all([
+    api('repos/' + input.repo + '/actions/runs/' + input.run), api(path)
+  ]);
+  if (run.run_attempt !== input.attempt || run.head_sha !== input.sha) reject('The workflow run changed. Refresh and review the current attempt.');
+  const target = pending.find(entry => String(entry.environment.id) === String(input.id));
+  if (!target || target.environment.name !== input.environment) reject('This environment is no longer waiting on this run.');
+  if (!target.current_user_can_approve) reject('GitHub does not allow your account to approve this environment.', 403);
+  await api('-X', 'POST', path, '-F', 'environment_ids[]=' + input.id, '-f', 'state=approved', '-f', 'comment=' + input.comment.trim());
+  return { message: 'GitHub accepted the deployment approval. Check the workflow run for execution status.', url: run.html_url };
 }
 
 async function writeRelease(action, input) {

@@ -1,4 +1,5 @@
 import { portfolioScreens } from './portfolio-ui.js';
+import { deploymentScreen } from './deployments-ui.js';
 
 const $ = selector => document.querySelector(selector);
 const main = $('#main');
@@ -13,7 +14,7 @@ const safeLink = value => {
 const link = (url, text) => safeLink(url) ? `<a class="text-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(text)} ↗</a>` : '';
 const tag = (text, kind = '') => `<span class="tag ${kind}">${esc(text)}</span>`;
 const empty = message => `<p class="empty">${esc(message)}</p>`;
-const label = { today: 'Today', repositories: 'Repositories', 'pull-requests': 'Pull requests', actions: 'Actions', issues: 'Issues', releases: 'Releases' };
+const label = { today: 'Today', repositories: 'Repositories', 'pull-requests': 'Pull requests', actions: 'Actions', issues: 'Issues', releases: 'Releases', deployments: 'Deployments' };
 const prName = pr => pr.repo?.split('/').at(-1) ?? '';
 const dataDate = value => value ? new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Unavailable';
 let data;
@@ -139,7 +140,7 @@ function repoListing(params) {
   const target = params.get('repo');
   const repo = data.github.repos.find(row => row.fullName === target);
   main.innerHTML = header('Repositories', `${data.github.repos.length} repositories in your GitHub catalog`) + sourceBanner() +
-    (repo ? `<section class="panel repo-summary spacer"><div class="panel-head"><h2>${esc(repo.fullName)}</h2><div class="header-actions"><button data-action="actions-repo" data-value="${esc(repo.fullName)}">Actions</button><button data-action="issues-repo" data-value="${esc(repo.fullName)}">Issues</button><button data-action="release-repo" data-value="${esc(repo.fullName)}">Releases</button>${link(repo.url, 'Open on GitHub')}</div></div><div class="panel-inner"><div class="tags">${tag(repo.visibility ?? 'Visibility unknown')}${tag(repo.branch ?? 'Default branch unknown')}${repo.archived ? tag('Archived') : ''}</div>
+    (repo ? `<section class="panel repo-summary spacer"><div class="panel-head"><h2>${esc(repo.fullName)}</h2><div class="header-actions"><button data-action="actions-repo" data-value="${esc(repo.fullName)}">Actions</button><button data-action="issues-repo" data-value="${esc(repo.fullName)}">Issues</button><button data-action="release-repo" data-value="${esc(repo.fullName)}">Releases</button><button data-action="deployment-repo" data-value="${esc(repo.fullName)}">Deployments</button>${link(repo.url, 'Open on GitHub')}</div></div><div class="panel-inner"><div class="tags">${tag(repo.visibility ?? 'Visibility unknown')}${tag(repo.branch ?? 'Default branch unknown')}${repo.archived ? tag('Archived') : ''}</div>
     ${repo.description ? `<p>${esc(repo.description)}</p>` : ''}</div>${data.github.prs.filter(pr => pr.repo.toLowerCase() === repo.fullName.toLowerCase()).slice(0,8).map(pr => prItem(pr)).join('')}</section>` : '') +
     `<div class="toolbar spacer"><input id="repo-filter" placeholder="Search repositories" aria-label="Search repositories" value="${esc(repoFilter)}"><select id="repo-scope" aria-label="Repository scope">${[['all','All repositories'],['private','Private'],['public','Public'],['archived','Archived']].map(([key, text]) => `<option value="${key}"${repoScope === key ? ' selected' : ''}>${text}</option>`).join('')}</select>
     <button data-action="mode" data-value="grid" aria-pressed="${repoMode === 'grid'}">▦ Grid</button><button data-action="mode" data-value="table" aria-pressed="${repoMode === 'table'}">☰ List</button></div><div id="repo-results"></div>`;
@@ -247,6 +248,21 @@ function openReleaseWrite(action, input) {
     <button class="primary" id="write-submit">${title}</button></div></form>`;
   dialog.showModal();
 }
+function openApproval(input) {
+  if (writeBusy) return;
+  const { repo, run, id, attempt, sha, actor, environment } = input;
+  pendingWrite = { action: 'deployment-approve', input: { repo, run, id, attempt, sha, actor, environment } };
+  const dialog = $('#write-dialog');
+  dialog.innerHTML = `<form id="write-form"><h2 id="write-title">Approve deployment</h2>
+    <p class="muted">${esc(repo)} · acting as ${esc(actor)}</p>
+    <p><strong>${esc(environment)}</strong> · ${link(input.url,input.title)} · attempt ${attempt}</p>
+    <p>Target commit <code>${esc(sha)}</code></p>
+    <p>Approving allows this workflow to proceed once its environment protection rules are satisfied.</p>
+    <label for="approval-comment">Approval comment</label><textarea id="approval-comment" name="comment" required maxlength="1000" rows="4"></textarea>
+    <p id="write-error" role="alert" hidden></p><div class="toolbar spacer">
+    <button type="button" data-action="cancel-write">Cancel</button><button class="primary" id="write-submit">Approve deployment</button></div></form>`;
+  dialog.showModal();
+}
 function openWrite(action, value, repo) {
   if (writeBusy) return;
   const dialog = $('#write-dialog');
@@ -301,6 +317,7 @@ async function submitWrite(fields) {
   status.innerHTML = `${esc(result.message)} ${link(result.url,'Open on GitHub')} <button type="button" data-action="dismiss-notice" aria-label="Dismiss">×</button>`;
   status.hidden = false;
   if (action.startsWith('release-')) screens.saved(result);
+  else if (action === 'deployment-approve') { deployments.refresh(); render(); }
   else await load(true);
 }
 
@@ -374,6 +391,7 @@ function render() {
   if (page === 'actions') renderActions(params);
   if (page === 'issues') screens.renderIssues(params);
   if (page === 'releases') screens.renderReleases(params);
+  if (page === 'deployments') deployments.render(params);
   if (page === 'pull-requests') {
     const url = params.get('url');
     if (url !== selectionURL) void readSelection(url);
@@ -393,7 +411,7 @@ async function load(refresh = false) {
     const github = $('#github-connection');
     github.textContent = 'GitHub · ' + data.github.source;
     github.classList.toggle('live', data.github.source === 'live');
-    if (refresh) { selectionURL = undefined; actionTarget = undefined; actionsState = undefined; screens.refresh(); }
+    if (refresh) { selectionURL = undefined; actionTarget = undefined; actionsState = undefined; screens.refresh(); deployments.refresh(); }
     render();
     $('#announce').textContent = refresh ? 'Workspace refreshed.' : 'Workspace loaded.';
   } catch (error) {
@@ -423,12 +441,14 @@ function matches() {
     .map(repo => item({ title: repo.name, meta: repo.fullName, icon: '▤', action: 'repo', value: repo.fullName })).join('');
 }
 const screens = portfolioScreens({ $, api, data: () => data, route, go, render, header, sourceBanner, empty, esc, tag, link, dataDate, openReleaseWrite });
+const deployments = deploymentScreen({ $, api, data: () => data, route, go, render, header, sourceBanner, empty, esc, tag, link, dataDate, openApproval });
 
 document.addEventListener('click', async event => {
   const button = event.target.closest('[data-action]');
   if (!button) return;
   const { action, value } = button.dataset;
   screens.click(action, value);
+  deployments.click(action, value, button.dataset.repo);
   if (action === 'jump') jump();
   if (action === 'page') go(value);
   if (action === 'pr') openPR(value);
@@ -459,6 +479,7 @@ document.addEventListener('click', async event => {
 });
 document.addEventListener('change', event => {
   screens.change(event);
+  deployments.change(event);
   if (event.target.id === 'queue') { queue = event.target.value; render(); $('#queue').focus(); }
   if (event.target.id === 'action-repo') showActions(event.target.value);
   if (event.target.id === 'workflow-filter') { workflowFilter = event.target.value; renderRuns(); }
@@ -469,6 +490,7 @@ document.addEventListener('change', event => {
 });
 document.addEventListener('input', event => {
   screens.input(event);
+  deployments.input(event);
   if (event.target.id === 'repo-filter') { repoFilter = event.target.value; repoResults(); }
   if (event.target.id === 'jump-input') matches();
   if (event.target.id === 'pr-url') event.target.setCustomValidity('');
