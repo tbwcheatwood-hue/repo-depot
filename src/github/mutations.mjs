@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { getClient } from './client.mjs';
-import { owner, session } from './config.mjs';
+import { session } from './config.mjs';
 import { normalizeRelease, normalizeRun, releaseVersion } from './normalizers.mjs';
 import { pendingRoute } from './deployments.mjs';
 import { tagCommit } from './releases.mjs';
@@ -19,8 +19,8 @@ export async function mutate(action, input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) reject('Invalid action payload.', 400);
   const client = getClient();
   try {
-    const actor = (await client.rest('user')).login;
-    if (!session.viewer || actor.toLowerCase() !== owner.toLowerCase() || actor !== input.actor) {
+    const actor = (await client.rest('user', { fresh: true })).login;
+    if (!session.viewer || actor !== session.viewer || actor !== input.actor) {
       reject('The active GitHub account changed. Refresh before submitting.', 403);
     }
 

@@ -197,7 +197,7 @@ export function sourceBanner(hub) {
   if (hub.source === 'snapshot') {
     return `<p class="banner">GitHub snapshot from ${esc(dataDate(hub.capturedAt))}. Writes and Actions browsing require a live GitHub connection.</p>`;
   }
-  if (hub.source === 'offline') return '<p class="banner">GitHub data unavailable. Connect GitHub CLI and refresh the workspace.</p>';
+  if (hub.source === 'offline') return `<p class="banner">${esc(hub.setup ?? 'GitHub data unavailable. Connect GitHub CLI and refresh the workspace.')}</p>`;
   return '';
 }
 
