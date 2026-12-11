@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { owner } from './config.mjs';
+import { session } from './config.mjs';
 
 /** @type {Promise<any> | null} */
 let snapshotPromise = null;
@@ -14,11 +14,11 @@ function snapshotPath() {
 
 /**
  * Load the optional offline snapshot once per process.
- * @param {string} expectedOwner
+ * @param {string | null} expectedOwner
  * @returns {Promise<any | null>}
  */
-export async function loadSnapshot(expectedOwner = owner) {
+export async function loadSnapshot(expectedOwner = session.snapshotOwner) {
   snapshotPromise ??= readFile(snapshotPath(), 'utf8').then(JSON.parse).catch(() => null);
   const snapshot = await snapshotPromise;
-  return snapshot?.owner === expectedOwner ? snapshot : null;
+  return expectedOwner && typeof snapshot?.owner === 'string' && snapshot.owner.toLowerCase() === expectedOwner.toLowerCase() ? snapshot : null;
 }

@@ -234,7 +234,7 @@ const write = (action, input) => rawRequest('/api/write/' + action, {
 });
 
 before(async () => {
-  process.env.REPO_DEPOT_OWNER = 'octo';
+  delete process.env.REPO_DEPOT_OWNER;
   process.env.GITHUB_TOKEN = 'test-token';
   process.env.GITHUB_API_URL = 'https://api.github.test';
   process.env.REPO_DEPOT_CACHE_TTL_MS = '0';

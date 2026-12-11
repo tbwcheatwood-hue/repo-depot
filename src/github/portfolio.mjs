@@ -39,11 +39,19 @@ async function headChecks(prs, client) {
  */
 export async function portfolio() {
   const client = getClient();
-  const cached = await loadSnapshot();
+  const previousViewer = session.viewer;
+  let login = null;
+  let setup;
   try {
-    if (!(await client.hasToken())) throw new Error('GitHub credentials are unavailable');
-    session.viewer = (await client.rest('user', { fresh: true })).login;
-    if (!session.viewer || session.viewer.toLowerCase() !== owner.toLowerCase()) throw new Error('GitHub account mismatch');
+    if (!(await client.hasToken())) {
+      setup = 'Sign in with gh auth login --hostname github.com, then click Refresh.';
+      throw new Error('GitHub credentials are unavailable');
+    }
+    login = (await client.rest('user', { fresh: true }))?.login;
+    if (!login || (owner && login.toLowerCase() !== owner.toLowerCase())) {
+      setup = 'The active GitHub login must match REPO_DEPOT_OWNER. Switch accounts or remove the override, then refresh.';
+      throw new Error('GitHub account mismatch');
+    }
 
     const search = async (/** @type {string} */ value) => {
       const result = await client.rest('search/issues?per_page=100&q=' + encodeURIComponent(value), { fresh: true });
@@ -52,18 +60,20 @@ export async function portfolio() {
 
     const [repos, open, closed, requested, issuesRaw] = await Promise.all([
       listRepos(client),
-      search('is:pr is:open user:' + owner + ' sort:updated-desc'),
-      search('is:pr is:closed user:' + owner + ' sort:updated-desc'),
-      search('is:pr is:open review-requested:' + session.viewer + ' sort:updated-desc'),
-      search('is:issue is:open assignee:' + session.viewer + ' sort:updated-desc')
+      search('is:pr is:open user:' + login + ' sort:updated-desc'),
+      search('is:pr is:closed user:' + login + ' sort:updated-desc'),
+      search('is:pr is:open review-requested:' + login + ' sort:updated-desc'),
+      search('is:issue is:open assignee:' + login + ' sort:updated-desc')
     ]);
 
     const prs = [...new Map([...requested, ...open, ...closed.slice(0, 25)].map(pr => [pr.url, pr])).values()];
     const checkSummary = await headChecks(prs.filter(pr => pr.state === 'open'), client);
 
+    session.viewer = login;
+    session.snapshotOwner = null;
     return {
-      owner,
-      viewer: session.viewer,
+      owner: login,
+      viewer: login,
       source: 'live',
       capturedAt: new Date().toISOString(),
       repos,
@@ -76,8 +86,12 @@ export async function portfolio() {
   } catch (error) {
     if (process.env.REPO_DEPOT_DEBUG) console.error('GitHub portfolio read failed:', /** @type {any} */ (error).message);
     session.viewer = null;
+    const expected = owner ?? login ?? previousViewer;
+    const cached = await loadSnapshot(expected);
+    session.snapshotOwner = cached ? expected : null;
     return {
-      owner,
+      owner: expected,
+      setup: setup ?? 'Check gh auth status --hostname github.com and your network connection, then click Refresh.',
       source: cached ? 'snapshot' : 'offline',
       capturedAt: cached?.capturedAt,
       repos: cached?.repos ?? [],

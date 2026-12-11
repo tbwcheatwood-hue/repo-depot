@@ -17,7 +17,7 @@ export REPO_DEPOT_OWNER="$(gh api --hostname github.com user --jq .login)"
 ./start.sh
 ```
 
-Open [http://127.0.0.1:4174](http://127.0.0.1:4174/). Keep the terminal running while you use the app. Press **Ctrl+C** to stop it. The default account is `tbwcheatwood-hue`.
+Open [http://127.0.0.1:4174](http://127.0.0.1:4174/). Keep the terminal running while you use the app. Press **Ctrl+C** to stop it. Repo Depot detects the active GitHub CLI account.
 
 Repo Depot needs a GitHub token. It reads `GITHUB_TOKEN` or `GH_TOKEN` first. If neither is set, it asks the GitHub CLI for the active token with `gh auth token`. The GitHub CLI is therefore optional when you provide a token:
 
@@ -194,7 +194,7 @@ Copy `.env.example` and set the values you need. Repo Depot does not read `.env`
 
 | Setting | Purpose |
 | --- | --- |
-| `REPO_DEPOT_OWNER` | Expected GitHub login. Defaults to `tbwcheatwood-hue`. |
+| `REPO_DEPOT_OWNER` | Optional expected GitHub login. Defaults to the active GitHub CLI account. |
 | `PORT` | Loopback port. Defaults to `4174`. |
 | `REPO_DEPOT_HOST` | Bind address. Defaults to `127.0.0.1`; use `0.0.0.0` only in a container. |
 | `GITHUB_TOKEN` / `GH_TOKEN` | GitHub token. When absent, the server asks `gh auth token`. |
