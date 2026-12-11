@@ -13,7 +13,6 @@ You need **Node.js 22 or later** and **Git**. The app uses only Node.js built-in
 ```bash
 git clone https://github.com/tbwcheatwood-hue/repo-depot.git
 cd repo-depot
-export REPO_DEPOT_OWNER="$(gh api --hostname github.com user --jq .login)"
 ./start.sh
 ```
 
@@ -26,7 +25,7 @@ export GITHUB_TOKEN="$(gh auth token --hostname github.com)"
 ./start.sh
 ```
 
-The token must belong to `REPO_DEPOT_OWNER`. The token stays in the server process; the browser never receives it. Repo Depot reads the repositories visible to that account, including personal, collaborator, and organization repositories when GitHub grants access. The sidebar shows whether the connection is live.
+If you set `REPO_DEPOT_OWNER`, the token must belong to that account. The token stays in the server process; the browser never receives it. Repo Depot reads the repositories visible to that account, including personal, collaborator, and organization repositories when GitHub grants access. The sidebar shows whether the connection is live.
 
 Run the test suite with Node's built-in runner. The suite needs no package install:
 
@@ -105,11 +104,10 @@ Run `./install.sh` from a Git checkout. The installer reads the checked-out **co
 
 Open **Repo Depot** from the desktop or application menu. The launcher starts the local server if needed and opens the dashboard in your default browser. The installer requires `tar` and `xdg-user-dir`. The launcher uses `curl`, `flock`, `setsid`, and `xdg-open`.
 
-If you use another GitHub login, set `REPO_DEPOT_OWNER` in the environment for your desktop session. You can also start the installed launcher directly:
+The launcher detects the active GitHub CLI account. You can also start it directly:
 
 ```bash
-REPO_DEPOT_OWNER="$(gh api --hostname github.com user --jq .login)" \
-  "${XDG_DATA_HOME:-$HOME/.local/share}/repo-depot/current/launch.sh"
+"${XDG_DATA_HOME:-$HOME/.local/share}/repo-depot/current/launch.sh"
 ```
 
 ### Update an installed copy
@@ -261,7 +259,7 @@ Copy `.env.example` and set the values you need. Repo Depot does not read `.env`
 
 | Symptom | What to check |
 | --- | --- |
-| The sidebar shows **snapshot** or **offline** | Check that `GITHUB_TOKEN` is valid and belongs to `REPO_DEPOT_OWNER`. Run `gh auth status --hostname github.com` when using the CLI token. Restart the server after changing the environment. |
+| The sidebar shows **snapshot** or **offline** | Check that the token is valid and that its login matches `REPO_DEPOT_OWNER` if you set an override. Run `gh auth status --hostname github.com` when using the CLI token. Restart the server after changing the environment. |
 | The server reports 403 `Local requests only` | Open the app through `127.0.0.1` or `localhost`, not a LAN address. |
 | A repository or action is missing | Check access in GitHub under the same account. Write controls depend on repository permissions, PR state, and deployment protection rules. |
 | The desktop shortcut does not open the app | Check `${XDG_STATE_HOME:-$HOME/.local/state}/repo-depot/port-4174.log`. Make sure Node.js is available to the launcher and port 4174 is free or already serving Repo Depot. |
