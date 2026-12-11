@@ -85,14 +85,14 @@ export async function commitMergePush(body) {
       if (staged.code !== 0) return failed(steps, 'stage', 'Could not stage all changes.', staged.output, staged.code);
     } else {
       for (const file of files) safeRepoPath(status.path, file);
-      const staged = await git(status.path, ['add', '--', ...files], { timeoutMs: 30_000, maxBytes: 128 * 1024 });
+      const staged = await git(status.path, ['--literal-pathspecs', 'add', '--', ...files], { timeoutMs: 30_000, maxBytes: 128 * 1024 });
       if (staged.code !== 0) return failed(steps, 'stage', 'Could not stage the selected files.', staged.output, staged.code);
     }
     const hasStaged = await git(status.path, ['diff', '--cached', '--quiet'], { maxBytes: 4 * 1024 });
     if (hasStaged.code === 0) return failed(steps, 'stage', 'There are no staged changes to commit.');
     addStep(steps, 'stage', true, all ? 'Staged all changes.' : `Staged ${files.length} file${files.length === 1 ? '' : 's'}.`);
 
-    const committed = await git(status.path, ['commit', '-m', message], { timeoutMs: 120_000, maxBytes: 512 * 1024 });
+    const committed = await git(status.path, ['--literal-pathspecs', 'commit', '-m', message, ...(all ? [] : ['--only', '--', ...files])], { timeoutMs: 120_000, maxBytes: 512 * 1024 });
     if (committed.code !== 0) return failed(steps, 'commit', 'The commit did not complete.', committed.output, committed.code);
     const sha = await git(status.path, ['rev-parse', 'HEAD'], { maxBytes: 4 * 1024 });
     commit = { sha: sha.stdout.trim(), message };

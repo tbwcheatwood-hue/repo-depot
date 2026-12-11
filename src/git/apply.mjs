@@ -1,4 +1,4 @@
-import { lstat, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { GitError } from './errors.mjs';
@@ -7,9 +7,51 @@ import { relativePath, safeRepoPath, safeWriteTarget } from './paths.mjs';
 import { statusFor } from './status.mjs';
 import { resolveRepo } from './workspace.mjs';
 
+const undo = new Map();
+const active = new Set();
+
+async function capture(root, paths) {
+  const result = new Map();
+  let size = 0;
+  for (const rel of paths) {
+    const target = await safeWriteTarget(root, rel);
+    const info = await lstat(target).catch(error => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (info && (!info.isFile() || (size += info.size) > 8 * 1024 * 1024)) {
+      throw new GitError('Cannot back up the proposed file changes.', 400);
+    }
+    result.set(rel, info ? { content: await readFile(target), mode: info.mode & 0o777 } : null);
+  }
+  return result;
+}
+
+function sameFile(a, b) {
+  return a === b || Boolean(a && b && a.mode === b.mode && a.content.equals(b.content));
+}
+
+async function replaceFile(target, content, mode) {
+  const temp = path.join(path.dirname(target), '.repo-depot-write-' + process.pid + '-' + Math.random().toString(16).slice(2));
+  try {
+    await writeFile(temp, content, { mode, flag: 'wx' });
+    await chmod(temp, mode);
+    await rename(temp, target);
+  } finally {
+    await rm(temp, { force: true });
+  }
+}
+
+async function restore(root, files) {
+  for (const [rel, file] of files) {
+    const target = await safeWriteTarget(root, rel);
+    if (file) await replaceFile(target, file.content, file.mode);
+    else await rm(target, { force: true });
+  }
+}
+
 /**
- * Apply full-file writes, one or more patches, or restore tracked worktree
- * changes. Every target is contained by the resolved repository root.
+ * Apply a proposal or undo the most recent proposal in this process. Every target is contained by the resolved repository root.
  * @param {any} body
  */
 export async function applyChanges(body) {
@@ -17,34 +59,53 @@ export async function applyChanges(body) {
   const found = await resolveRepo(body.repo);
   if (!found) throw new GitError('This repository is not linked to a local folder.', 404, 'not-mapped');
 
-  if (body.revert === true) return revertChanges(found.path, body);
-
-  const hasFiles = Array.isArray(body.files) && body.files.length > 0;
-  const hasPatches = Array.isArray(body.patches) && body.patches.length > 0;
-  if (!hasFiles && !hasPatches) throw new GitError('No proposed changes were supplied.', 400, 'no-changes');
-  if (hasFiles) await writeFiles(found.path, body.files);
-  if (hasPatches) await applyPatches(found.path, body.patches);
-  const status = await statusFor(body.repo);
-  return { ok: true, files: status.files, diff: status.diff, path: status.path };
-}
-
-/**
- * @param {string} root
- * @param {any} body
- */
-async function revertChanges(root, body) {
-  const paths = Array.isArray(body.paths) ? body.paths.map(relativePath) : [];
-  for (const rel of paths) safeRepoPath(root, rel);
-  const restoreArgs = ['restore', '--worktree', '--', ...(paths.length ? paths : ['.'])];
-  let result = await git(root, restoreArgs, { timeoutMs: 30_000, maxBytes: 128 * 1024 });
-  if (result.code !== 0) {
-    // Older Git versions do not have `restore`; `checkout --` is equivalent for
-    // tracked worktree changes and never deletes untracked files.
-    result = await git(root, ['checkout', '--', ...(paths.length ? paths : ['.'])], { timeoutMs: 30_000, maxBytes: 128 * 1024 });
+  const root = found.path;
+  if (active.has(root)) throw new GitError('Another proposal operation is in progress.', 409);
+  active.add(root);
+  try {
+    const revision = async () => {
+      const head = await git(root, ['rev-parse', 'HEAD']);
+      const branch = await git(root, ['symbolic-ref', '-q', 'HEAD']);
+      return head.stdout.trim() + ':' + branch.stdout.trim();
+    };
+    const head = await revision();
+    if (body.revert === true) {
+      const saved = undo.get(root);
+      if (!saved || saved.head !== head) throw new GitError('There is no proposal to revert on this checkout.', 409);
+      const current = await capture(root, saved.after.keys());
+      if ([...current].some(([rel, file]) => !sameFile(file, saved.after.get(rel)))) {
+        throw new GitError('A proposed file was edited after apply. Review the working tree before reverting.', 409);
+      }
+      await restore(root, saved.before);
+      undo.delete(root);
+    } else {
+      const files = Array.isArray(body.files) ? body.files : [];
+      const patches = Array.isArray(body.patches) ? body.patches : [];
+      if ((!files.length && !patches.length) || (files.length && patches.length)) {
+        throw new GitError('Supply either proposed files or patches.', 400, 'no-changes');
+      }
+      const paths = new Set(files.length ? files.map(file => relativePath(file?.path)) :
+        patches.flatMap(item => patchPaths(typeof item === 'string' ? item : item?.patch ?? '')));
+      if (!paths.size || paths.size > 100) throw new GitError('Supply between 1 and 100 proposed file paths.', 400);
+      const before = await capture(root, paths);
+      try {
+        if (files.length) await writeFiles(root, files);
+        else await applyPatches(root, patches);
+        const after = await capture(root, paths);
+        if (!undo.has(root) && undo.size >= 16) undo.delete(undo.keys().next().value);
+        undo.set(root, { head, before, after });
+      } catch (error) {
+        // Git applies a checked patch as a unit. Re-read before rolling back writes.
+        const current = await capture(root, paths);
+        await restore(root, [...before].filter(([rel, file]) => !sameFile(file, current.get(rel))));
+        throw error;
+      }
+    }
+    const status = await statusFor(body.repo);
+    return { ok: true, reverted: body.revert === true, files: status.files, diff: status.diff, path: status.path };
+  } finally {
+    active.delete(root);
   }
-  if (result.code !== 0) throw new GitError(result.output || 'Could not revert the changes.', 500, 'revert-failed');
-  const status = await statusFor(body.repo);
-  return { ok: true, reverted: true, files: status.files, diff: status.diff, path: status.path };
 }
 
 /**
@@ -72,14 +133,7 @@ async function writeFiles(root, files) {
     prepared.push({ target, content: file.content, mode });
   }
   for (const file of prepared) {
-    const temp = path.join(path.dirname(file.target), '.repo-depot-write-' + process.pid + '-' + Math.random().toString(16).slice(2));
-    try {
-      await writeFile(temp, file.content, { mode: file.mode });
-      await rename(temp, file.target);
-    } catch (error) {
-      await rm(temp, { force: true }).catch(() => {});
-      throw new GitError(/** @type {any} */ (error)?.message || 'Could not write the file.', 500, 'write-failed');
-    }
+    await replaceFile(file.target, file.content, file.mode);
   }
 }
 
@@ -122,6 +176,7 @@ async function applyPatches(root, patches) {
  * @param {string} patch
  */
 function patchPaths(patch) {
+  if (typeof patch !== 'string') return [];
   /** @type {Set<string>} */
   const paths = new Set();
   const gitHeaders = patch.matchAll(/^diff --git a\/(.+?) b\/(.+)$/gm);

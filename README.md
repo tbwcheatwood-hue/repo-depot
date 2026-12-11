@@ -48,7 +48,7 @@ The default workspace root is the parent folder of `repo-depot`. Repo Depot scan
 
 **Fix** has three modes:
 
-- **Fix Issues** loads an open issue (or a pasted error log), sends selected file contents and the working-tree diff to the local model, streams a diagnosis, and shows the proposed files or patch before you apply it. **Run Check** runs a bounded, allowlisted command such as `npm test` and shows its output.
+- **Fix Issues** loads an open issue (or a pasted error log), sends selected file contents and the working-tree diff to the local model, streams a diagnosis, and shows the proposed files or patch before you apply it. **Revert** restores the pre-apply contents of the last proposal in the current session. It refuses if a proposed file was edited after apply. **Run Check** runs a bounded, allowlisted command such as `npm test` and shows its output.
 - **Triage This Repo** combines open issues and pull requests, failing workflow runs, the latest release, and local branch state into a prioritized plan. Its handoffs open the issue in **Fix Issues** or the branch in **Commit, Merge & Push**.
 - **Commit, Merge & Push** stages the checked files, creates a commit with an AI-assisted message, optionally merges into the selected target branch, and optionally pushes. It reports each step and offers **Abort Merge** after a conflict.
 

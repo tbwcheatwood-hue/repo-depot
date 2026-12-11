@@ -739,8 +739,8 @@ async function revertChanges() {
     const result = await postJSON('/api/git/apply', { repo: view.repo, revert: true });
     if (result?.error) localNotice(result.error, 'error');
     else {
-      view.applied = 'Unstaged changes reverted.';
-      localNotice('Unstaged changes reverted.', 'success');
+      view.applied = 'Last applied proposal reverted.';
+      localNotice('Last applied proposal reverted.', 'success');
       await loadRepoData(view.repo);
     }
   } catch {
