@@ -1,0 +1,27 @@
+# Repo Depot
+
+Repo Depot is a local GitHub workbench for tracking repositories, reviewing pull requests, and managing workflow runs.
+
+## Run
+
+Requires Node.js 22 or later and the GitHub CLI. The app has no package install step.
+
+```bash
+gh auth status
+./start.sh
+```
+
+Open [Repo Depot](http://127.0.0.1:4174). Keep the terminal running while using the app. Stop it with Ctrl+C. If GitHub CLI needs authentication, use `gh auth login --hostname github.com`, then click **Refresh**.
+
+The app uses the active GitHub CLI account. It starts with `tbwcheatwood-hue` as the expected login. Set `REPO_DEPOT_OWNER` to use another account or `PORT` to change the local port. Credentials stay with GitHub CLI. Repository and PR access follows the active account's permissions. The service binds to loopback and is intended for a single trusted user on the machine.
+
+## Workspace
+
+- **Today** shows recent PR activity, direct review requests, assigned issues, and observed check failures. Searches cover the most recent 100 results per queue.
+- **Repositories** offers a searchable grid and table, repository details, and links to Actions and open work.
+- **Pull requests** supports pasted GitHub links, changed files, patches, current-head checks, submitted reviews, and review threads. Submit a comment, approve, request changes, reply to an existing thread, and choose a supported merge method. GitHub enforces repository rules. Choose the merge queue option for PRs that require it.
+- **Actions** shows up to 50 recent runs per repository. Filter by workflow or status, open a run to see jobs and steps, and follow job log links. Rerun failed jobs from Actions or the PR Checks tab where GitHub reports an associated workflow run. Third-party checks are available through their GitHub links.
+
+Each write displays the GitHub identity and target before submission. Reviews and merges recheck the reviewed commit, and reruns recheck the run attempt. Repo Depot reports GitHub's result and refreshes after a successful action.
+
+A local `data/snapshot.json` is optional and excluded from Git. If present, it supplies dated repository and PR reads while GitHub is unavailable. Actions and writes require a live connection.

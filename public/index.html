@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Repo Depot</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <a class="brand" href="#today"><span class="logo" aria-hidden="true">◈</span><span>Repo <b>Depot</b></span></a>
+    <div class="account"><span class="avatar">T</span><div><strong id="account-name">GitHub workspace</strong><small>Repository portfolio</small></div></div>
+    <div class="nav-label">WORKSPACE</div>
+    <nav aria-label="Workspace">
+      <a href="#today" data-page="today"><span aria-hidden="true">▦</span> Today</a>
+      <a href="#repositories" data-page="repositories"><span aria-hidden="true">▤</span> Repositories <small id="nav-count"></small></a>
+      <a href="#pull-requests" data-page="pull-requests"><span aria-hidden="true">⑂</span> Pull requests</a>
+      <a href="#actions" data-page="actions"><span aria-hidden="true">▷</span> Actions</a>
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="nav-label">CONNECTIONS</div>
+      <div class="connection" id="github-connection">GitHub · connecting</div>
+    </div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar">
+      <span class="breadcrumb">Workspace <span>/</span> <b id="page-label">Today</b></span>
+      <div class="top-actions"><button id="jump"><span aria-hidden="true">⌕</span> Find or inspect <kbd>Ctrl K</kbd></button><button id="refresh">⟳ <span>Refresh</span></button></div>
+    </header>
+    <div id="notice" class="notice" role="status" hidden></div>
+    <main id="main" aria-busy="true"><p class="empty">Connecting to your workspace…</p></main>
+  </div>
+</div>
+<dialog id="palette" aria-label="Find a repository or inspect a pull request">
+  <form id="jump-form"><label for="jump-input">Find or inspect</label><input id="jump-input" autocomplete="off" placeholder="Repository name or GitHub PR URL"><div id="matches"></div></form>
+</dialog>
+<dialog id="write-dialog" aria-labelledby="write-title"></dialog>
+<div id="announce" class="sr-only" aria-live="polite"></div>
+</body>
+</html>
