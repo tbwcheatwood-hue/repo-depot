@@ -7,5 +7,5 @@ export { deploymentApprovals, deploymentHistory, deploymentOverview } from './de
 export { mutate } from './mutations.mjs';
 export { githubError } from './errors.mjs';
 export { parsePR, validRepo, validRun, validTag } from './validation.mjs';
-export { clearGitHubCache, getClient, getRateLimit } from './client.mjs';
+export { getRateLimit } from './client.mjs';
 export { owner } from './config.mjs';

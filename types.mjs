@@ -10,6 +10,192 @@
  */
 
 /**
+ * @typedef {Object} RawRepo
+ * @property {number} [id]
+ * @property {string} [name]
+ * @property {string} [fullName]
+ * @property {string} [full_name]
+ * @property {string} [html_url]
+ * @property {string} [url]
+ * @property {string | null} [description]
+ * @property {string} [visibility]
+ * @property {boolean} [private]
+ * @property {boolean} [archived]
+ * @property {string} [default_branch]
+ * @property {string} [branch]
+ * @property {string | null} [language]
+ * @property {{ push?: boolean }} [permissions]
+ * @property {boolean} [disabled]
+ * @property {boolean} [allow_merge_commit]
+ * @property {boolean} [allow_squash_merge]
+ * @property {boolean} [allow_rebase_merge]
+ */
+
+/**
+ * @typedef {Object} RawPullRequest
+ * @property {string} [url]
+ * @property {string} [html_url]
+ * @property {string} [title]
+ * @property {number} [number]
+ * @property {string} [repo]
+ * @property {string} [state]
+ * @property {boolean} [draft]
+ * @property {{ login?: string } | null} [user]
+ * @property {string} [author]
+ * @property {string} [updated_at]
+ * @property {string} [updatedAt]
+ * @property {string} [body]
+ * @property {number} [additions]
+ * @property {number} [deletions]
+ * @property {number} [changed_files]
+ * @property {boolean} [merged]
+ * @property {boolean} [mergeable]
+ * @property {{ sha?: string, ref?: string, repo?: { id?: number } }} [head]
+ * @property {{ ref?: string, repo?: { id?: number } }} [base]
+ */
+
+/**
+ * @typedef {RawPullRequest & {
+ *   comments?: number,
+ *   state_reason?: string | null,
+ *   assignees?: ({ login?: string } | string | null)[] | null,
+ *   labels?: ({ name?: string } | string | null)[] | null,
+ *   milestone?: { title?: string } | null,
+ *   pull_request?: unknown
+ * }} RawIssue
+ */
+
+/**
+ * @typedef {Object} RawRun
+ * @property {number} [id]
+ * @property {number} [workflow_id]
+ * @property {string} [name]
+ * @property {string} [display_title]
+ * @property {string} [title]
+ * @property {string} [status]
+ * @property {string | null} [conclusion]
+ * @property {string} [html_url]
+ * @property {string} [head_branch]
+ * @property {string} [head_sha]
+ * @property {string} [sha]
+ * @property {string} [branch]
+ * @property {number} [run_attempt]
+ * @property {number} [attempt]
+ * @property {string} [updated_at]
+ * @property {string} [updatedAt]
+ * @property {string} [event]
+ * @property {{ number?: number, base?: { repo?: { id?: number } } }[]} [pull_requests]
+ * @property {{ id?: number }} [head_repository]
+ */
+
+/**
+ * @typedef {Object} RawStep
+ * @property {string} [name]
+ * @property {string} [status]
+ * @property {string | null} [conclusion]
+ */
+
+/**
+ * @typedef {Object} RawJob
+ * @property {number} [id]
+ * @property {string} [name]
+ * @property {string} [status]
+ * @property {string | null} [conclusion]
+ * @property {string} [html_url]
+ * @property {RawStep[]} [steps]
+ */
+
+/**
+ * @typedef {Object} RawCheckRun
+ * @property {string} [name]
+ * @property {string | null} [conclusion]
+ * @property {string} [status]
+ * @property {string} [html_url]
+ * @property {string} [details_url]
+ */
+
+/**
+ * @typedef {Object} RawStatus
+ * @property {string} [context]
+ * @property {string} [name]
+ * @property {string} [state]
+ * @property {string} [target_url]
+ */
+
+/**
+ * @typedef {Object} RawRelease
+ * @property {number} [id]
+ * @property {string} [tag_name]
+ * @property {string} [target_commitish]
+ * @property {string} [name]
+ * @property {string} [body]
+ * @property {boolean} [draft]
+ * @property {boolean} [prerelease]
+ * @property {string} [html_url]
+ * @property {string} [published_at]
+ * @property {string} [created_at]
+ */
+
+/**
+ * @typedef {Object} RawDeploymentNode
+ * @property {string | number} [id]
+ * @property {string} [commitOid]
+ * @property {string} [createdAt]
+ * @property {string} [updatedAt]
+ * @property {string} [state]
+ * @property {string} [latestEnvironment]
+ * @property {string} [originalEnvironment]
+ * @property {string} [description]
+ * @property {string} [task]
+ * @property {{ name?: string }} [ref]
+ * @property {{ login?: string }} [creator]
+ * @property {{ state?: string, description?: string, environmentUrl?: string, logUrl?: string, createdAt?: string } | null} [latestStatus]
+ */
+
+/**
+ * @typedef {Object} RawReviewComment
+ * @property {string} [body]
+ * @property {string} [url]
+ * @property {{ login?: string }} [author]
+ */
+
+/**
+ * @typedef {Object} RawReviewThread
+ * @property {string} [id]
+ * @property {string} [path]
+ * @property {number} [line]
+ * @property {boolean} [isResolved]
+ * @property {boolean} [isOutdated]
+ * @property {boolean} [viewerCanReply]
+ * @property {{ totalCount?: number, nodes?: RawReviewComment[] }} [comments]
+ */
+
+/**
+ * @typedef {Object} RawReviewSubmission
+ * @property {{ login?: string }} [user]
+ * @property {string} [state]
+ * @property {string} [body]
+ * @property {string} [html_url]
+ */
+
+/**
+ * @typedef {Object} RawComparisonCommit
+ * @property {string} [sha]
+ * @property {string} [html_url]
+ * @property {string} [title]
+ * @property {{ message?: string }} [commit]
+ */
+
+/**
+ * @typedef {Object} RawComparisonFile
+ * @property {string} [filename]
+ * @property {string} [path]
+ * @property {string} [status]
+ * @property {number} [additions]
+ * @property {number} [deletions]
+ */
+
+/**
  * @typedef {Object} NormalizedRepo
  * @property {number | null} id
  * @property {string} name

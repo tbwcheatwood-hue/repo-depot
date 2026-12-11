@@ -1,6 +1,20 @@
 import { createHash } from 'node:crypto';
 import { rerunnable } from './validation.mjs';
 
+/** @typedef {import('../../types.mjs').RawRepo} RawRepo */
+/** @typedef {import('../../types.mjs').RawPullRequest} RawPullRequest */
+/** @typedef {import('../../types.mjs').RawIssue} RawIssue */
+/** @typedef {import('../../types.mjs').RawRun} RawRun */
+/** @typedef {import('../../types.mjs').RawJob} RawJob */
+/** @typedef {import('../../types.mjs').RawCheckRun} RawCheckRun */
+/** @typedef {import('../../types.mjs').RawStatus} RawStatus */
+/** @typedef {import('../../types.mjs').RawRelease} RawRelease */
+/** @typedef {import('../../types.mjs').RawDeploymentNode} RawDeploymentNode */
+/** @typedef {import('../../types.mjs').RawReviewThread} RawReviewThread */
+/** @typedef {import('../../types.mjs').RawReviewSubmission} RawReviewSubmission */
+/** @typedef {import('../../types.mjs').RawComparisonCommit} RawComparisonCommit */
+/** @typedef {import('../../types.mjs').RawComparisonFile} RawComparisonFile */
+
 /**
  * Derive an `owner/name` slug from a GitHub HTML URL.
  * @param {any} value
@@ -12,7 +26,7 @@ export function repoFromUrl(value) {
 }
 
 /**
- * @param {any} raw
+ * @param {RawRepo} [raw]
  * @returns {{ id: number | null, name: string, fullName: string, url: string | null, description: string | null, visibility: string | null, archived: boolean, branch: string | null, language: string | null }}
  */
 export function normalizeRepo(raw = {}) {
@@ -32,7 +46,7 @@ export function normalizeRepo(raw = {}) {
 }
 
 /**
- * @param {any} raw
+ * @param {RawPullRequest} [raw]
  * @returns {{ url: string | null, title: string, number: number | null, repo: string, state: string, draft: boolean, author: string | null, updatedAt: string | null }}
  */
 export function normalizePullRequest(raw = {}) {
@@ -49,7 +63,7 @@ export function normalizePullRequest(raw = {}) {
 }
 
 /**
- * @param {any} raw
+ * @param {RawIssue} [raw]
  * @returns {{ url: string | null, title: string, number: number | null, repo: string, state: string, author: string | null, updatedAt: string | null, comments: number, reason: string | null, assignees: string[], labels: string[], milestone: string | null }}
  */
 export function normalizeIssue(raw = {}) {
@@ -75,7 +89,7 @@ export function normalizeIssue(raw = {}) {
 }
 
 /**
- * @param {any} raw
+ * @param {RawRun} [raw]
  * @returns {{ id: number | null, name: string, workflow: number | null, title: string, status: string | null, conclusion: string | null, html_url: string | null, branch: string | null, sha: string | null, attempt: number | null, updatedAt: string | null, event: string | null, canRerun: boolean }}
  */
 export function normalizeRun(raw = {}) {
@@ -107,7 +121,7 @@ export function normalizeWorkflow(raw = {}) {
 }
 
 /**
- * @param {any} raw
+ * @param {RawJob} [raw]
  * @returns {{ id: number | null, name: string, status: string | null, conclusion: string | null, url: string | null, steps: { name: string, status: string | null, conclusion: string | null }[] }}
  */
 export function normalizeJob(raw = {}) {
@@ -128,7 +142,7 @@ export function normalizeJob(raw = {}) {
 }
 
 /**
- * @param {any} raw
+ * @param {RawCheckRun} [raw]
  * @returns {{ name: string, conclusion: string | null, status: string | null, html_url: string | null }}
  */
 export function normalizeCheckRun(raw = {}) {
@@ -141,7 +155,7 @@ export function normalizeCheckRun(raw = {}) {
 }
 
 /**
- * @param {any} raw
+ * @param {RawStatus} [raw]
  * @returns {{ name: string, state: string, target_url: string | null }}
  */
 export function normalizeStatus(raw = {}) {
@@ -153,7 +167,7 @@ export function normalizeStatus(raw = {}) {
 }
 
 /**
- * @param {any} raw
+ * @param {RawRelease} [raw]
  * @returns {{ id: number | null, tag: string, target: string | null, name: string | null, body: string | null, draft: boolean, prerelease: boolean, url: string | null, publishedAt: string | null, createdAt: string | null, version: string }}
  */
 export function normalizeRelease(raw = {}) {
@@ -174,7 +188,7 @@ export function normalizeRelease(raw = {}) {
 
 /**
  * The version hash is used to detect a release draft that changed on GitHub.
- * @param {any} raw
+ * @param {RawRelease} [raw]
  */
 export function releaseVersion(raw = {}) {
   return createHash('sha256').update(JSON.stringify([
@@ -184,12 +198,12 @@ export function releaseVersion(raw = {}) {
 }
 
 /**
- * @param {any} raw
+ * @param {RawDeploymentNode} [raw]
  * @returns {{ id: string | null, sha: string | null, ref: string | null, actor: string | null, environment: string | null, state: string, description: string | null, task: string | null, url: string | null, logs: string | null, createdAt: string, updatedAt: string | null }}
  */
 export function normalizeDeployment(raw = {}) {
   return {
-    id: raw.id ?? null,
+    id: raw.id == null ? null : String(raw.id),
     sha: raw.commitOid ?? null,
     ref: raw.ref?.name ?? null,
     actor: raw.creator?.login ?? null,
@@ -205,7 +219,7 @@ export function normalizeDeployment(raw = {}) {
 }
 
 /**
- * @param {any} raw
+ * @param {RawReviewThread} [raw]
  * @returns {{ id: string | null, path: string, line: number | null, isResolved: boolean, isOutdated: boolean, viewerCanReply: boolean, comments: { totalCount: number, nodes: { body: string, url: string | null, author: string | null }[] } }}
  */
 export function normalizeReviewThread(raw = {}) {
@@ -229,7 +243,7 @@ export function normalizeReviewThread(raw = {}) {
 }
 
 /**
- * @param {any} raw
+ * @param {RawReviewSubmission} [raw]
  * @returns {{ author: string | null, state: string, body: string | null, url: string | null }}
  */
 export function normalizeReviewSubmission(raw = {}) {
@@ -242,7 +256,7 @@ export function normalizeReviewSubmission(raw = {}) {
 }
 
 /**
- * @param {any} raw
+ * @param {RawComparisonCommit} [raw]
  * @returns {{ sha: string, url: string | null, title: string }}
  */
 export function normalizeComparisonCommit(raw = {}) {
@@ -254,7 +268,7 @@ export function normalizeComparisonCommit(raw = {}) {
 }
 
 /**
- * @param {any} raw
+ * @param {RawComparisonFile} [raw]
  * @returns {{ path: string, status: string, additions: number, deletions: number }}
  */
 export function normalizeComparisonFile(raw = {}) {

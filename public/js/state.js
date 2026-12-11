@@ -38,8 +38,6 @@ export const state = {
 
 /** @type {() => void} */
 let renderer = () => {};
-/** @type {Set<(event: string) => void>} */
-const listeners = new Set();
 
 /** @param {() => void} fn */
 export function setRenderer(fn) {
@@ -48,19 +46,6 @@ export function setRenderer(fn) {
 
 export function render() {
   renderer();
-}
-
-/** @param {(event: string) => void} listener */
-export function subscribe(listener) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-/** @param {string} event */
-export function notify(event) {
-  for (const listener of listeners) {
-    try { listener(event); } catch { /* a listener must not break the UI */ }
-  }
 }
 
 /** @returns {{ page: string, params: URLSearchParams }} */

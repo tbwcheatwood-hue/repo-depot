@@ -4,7 +4,7 @@ import { owner, session } from './config.mjs';
 import { normalizeRelease, normalizeRun, releaseVersion } from './normalizers.mjs';
 import { pendingRoute } from './deployments.mjs';
 import { tagCommit } from './releases.mjs';
-import { canPush, parsePR, reject, shaPattern, validRepo, validRun, validTag } from './validation.mjs';
+import { allowsMerge, canPush, parsePR, reject, shaPattern, validRepo, validRun, validTag } from './validation.mjs';
 
 const replyQuery = `mutation($thread:ID!, $body:String!) {
   addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$thread,body:$body}) { comment { url } }
@@ -80,7 +80,7 @@ export async function mutate(action, input) {
       if (!canPush(repository)) reject('GitHub write access is required to merge.', 403);
       if (live.draft || live.mergeable === false) reject('This pull request is a draft or has merge conflicts.');
       if (input.method !== 'queue') {
-        if (!repository['allow_' + input.method + '_merge']) reject('This repository does not allow that merge method.');
+        if (!allowsMerge(repository, input.method)) reject('This repository does not allow that merge method.');
         const result = await client.rest(path + '/merge', {
           method: 'PUT',
           body: { sha: input.sha, merge_method: input.method }

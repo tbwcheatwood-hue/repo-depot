@@ -42,6 +42,23 @@ export const tag = (text, kind = '') => `<span class="tag ${esc(kind)}">${esc(te
 /** @param {any} message */
 export const empty = message => `<p class="empty">${esc(message)}</p>`;
 
+/**
+ * @param {string} value
+ * @param {string} heading
+ * @param {string} selected
+ */
+export const option = (value, heading, selected) => `<option value="${esc(value)}"${value === selected ? ' selected' : ''}>${esc(heading)}</option>`;
+
+/**
+ * @param {{ fullName: string }[]} repos
+ * @param {string} selected
+ * @param {boolean} [all]
+ */
+export function repoOptions(repos, selected, all = false) {
+  return (all ? option('', 'All repositories', selected) : '') +
+    repos.map(repo => option(repo.fullName, repo.fullName, selected)).join('');
+}
+
 /** @param {any} value */
 export const dataDate = value => value
   ? new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })

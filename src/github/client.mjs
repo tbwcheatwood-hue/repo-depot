@@ -333,16 +333,8 @@ export function getClient() {
   return defaultClient;
 }
 
-/** Replace the singleton in tests. @param {GitHubClient | null} client */
-export function setClient(client) {
-  defaultClient = client;
-}
 
 /** @returns {{ remaining: number | null, reset: number | null, retryAfter: number | null, updatedAt: number, limited: boolean, unknown: boolean }} */
 export function getRateLimit() {
   return getClient().rateLimit();
-}
-
-export function clearGitHubCache() {
-  getClient().clearCache();
 }

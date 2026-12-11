@@ -9,7 +9,7 @@ import {
   normalizeRun,
   normalizeStatus
 } from './normalizers.mjs';
-import { canPush } from './validation.mjs';
+import { allowsMerge, canPush } from './validation.mjs';
 
 const reviewQuery = `query($owner:String!, $repo:String!, $number:Int!, $endCursor:String) {
  repository(owner:$owner,name:$repo) { pullRequest(number:$number) {
@@ -95,7 +95,7 @@ export async function inspect(pr) {
         reviewDecision: reviews?.pull?.reviewDecision,
         viewer: session.viewer,
         canWrite: canPush(repository),
-        mergeMethods: ['merge', 'squash', 'rebase'].filter(method => repository?.['allow_' + method + '_merge']),
+        mergeMethods: ['merge', 'squash', 'rebase'].filter(method => allowsMerge(repository, method)),
         submissions: submissionsPages?.flat()
           .map(normalizeReviewSubmission)
           .filter(review => review.state !== 'PENDING'),

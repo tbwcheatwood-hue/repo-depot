@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { getData, go, route } from '../state.js';
-import { $, dataDate, empty, esc, header, link, sourceBanner, tag } from '../utils.js';
+import { $, dataDate, empty, esc, header, link, option, repoOptions, sourceBanner, tag } from '../utils.js';
 
 const main = $('#main');
 
@@ -8,18 +8,6 @@ const main = $('#main');
 let issues;
 let issueSearch = '';
 let issueAssignment = 'all';
-
-/** @param {string} value @param {string} heading @param {string} selected */
-const option = (value, heading, selected) => `<option value="${esc(value)}"${value === selected ? ' selected' : ''}>${esc(heading)}</option>`;
-
-/**
- * @param {string} selected
- * @param {boolean} [all]
- */
-function repos(selected, all = false) {
-  return (all ? option('', 'All repositories', selected) : '') +
-    (getData()?.github?.repos ?? []).map(/** @param {any} repo */ repo => option(repo.fullName, repo.fullName, selected)).join('');
-}
 
 /** @param {URLSearchParams} params */
 function issueFilters(params) {
@@ -58,7 +46,7 @@ export function renderIssues(params) {
     void fetchIssues(issues, 1);
   }
   main.innerHTML = header('Issues', 'Track open and closed issues across your GitHub portfolio.') + sourceBanner(getData().github) +
-    `<div class="toolbar spacer"><select id="issue-repo" aria-label="Issue repository">${repos(filters.repo, true)}</select>
+    `<div class="toolbar spacer"><select id="issue-repo" aria-label="Issue repository">${repoOptions(getData().github.repos, filters.repo, true)}</select>
       <select id="issue-state" aria-label="Issue state">${['open', 'closed', 'all'].map(state => option(state, state === 'all' ? 'All states' : state[0].toUpperCase() + state.slice(1), filters.state)).join('')}</select>
       <select id="issue-assignment" aria-label="Issue assignment">${[['all', 'All assignees'], ['mine', 'Assigned to me'], ['none', 'Unassigned']].map(([value, title]) => option(value, title, issueAssignment)).join('')}</select>
       <input id="issue-search" placeholder="Filter loaded issues by title, label, or repo" aria-label="Filter loaded issues" value="${esc(issueSearch)}"></div><div id="issue-results"></div>`;

@@ -36,14 +36,13 @@ escaped="${escaped//\"/\\\"}"
 escaped="${escaped//\$/\\\$}"
 escaped="${escaped//\`/\\\`}"
 escaped="${escaped//%/%%}"
-escaped="${escaped//\\/\\\\}"
 cat >"$stage/repo-depot.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=Repo Depot
 Comment=Manage GitHub repositories, releases, and deployments
 Exec="$escaped/current/launch.sh"
-Icon=applications-development
+Icon=$base/current/public/icon.svg
 Terminal=false
 Categories=Development;RevisionControl;
 DESKTOP

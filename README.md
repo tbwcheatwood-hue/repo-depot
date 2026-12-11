@@ -101,6 +101,7 @@ The unit template runs the checkout directly and restarts the process after a fa
 ```bash
 mkdir -p ~/.config/repo-depot ~/.config/systemd/user
 cp .env.example ~/.config/repo-depot/env
+chmod 600 ~/.config/repo-depot/env
 ${EDITOR:-nano} ~/.config/repo-depot/env        # set GITHUB_TOKEN and REPO_DEPOT_OWNER
 cp deploy/repo-depot.service ~/.config/systemd/user/
 systemctl --user daemon-reload
@@ -124,7 +125,7 @@ The image runs as the non-root `node` user and binds to `0.0.0.0` inside the con
 
 ```bash
 docker build -t repo-depot .
-docker run --rm -p 4174:4174 \
+docker run --rm -p 127.0.0.1:4174:4174 \
   --env-file .env \
   -e REPO_DEPOT_HOST=0.0.0.0 \
   repo-depot
@@ -133,7 +134,7 @@ docker run --rm -p 4174:4174 \
 Open [http://127.0.0.1:4174](http://127.0.0.1:4174/). The healthcheck calls `/api/health`. The server still accepts only loopback `Host` headers, so publish the port to your own machine. To use an offline snapshot, mount it read-only:
 
 ```bash
-docker run --rm -p 4174:4174 --env-file .env \
+docker run --rm -p 127.0.0.1:4174:4174 --env-file .env \
   -e REPO_DEPOT_HOST=0.0.0.0 \
   -v "$PWD/data:/app/data:ro" repo-depot
 ```

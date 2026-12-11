@@ -22,6 +22,16 @@ export const validRun = id => /^[1-9]\d{0,15}$/.test(String(id)) && Number.isSaf
  */
 export const canPush = repository => Boolean(repository?.permissions?.push && !repository.archived && !repository.disabled);
 
+/**
+ * GitHub names the merge-commit flag `allow_merge_commit`; squash and rebase
+ * use `allow_<method>_merge`.
+ * @param {any} repository
+ * @param {string} method
+ */
+export const allowsMerge = (repository, method) => Boolean(
+  method === 'merge' ? repository?.allow_merge_commit : repository?.['allow_' + method + '_merge']
+);
+
 /** @param {any} tag */
 export function validTag(tag) {
   return typeof tag === 'string' && tag.length > 0 && tag.length <= 240 &&

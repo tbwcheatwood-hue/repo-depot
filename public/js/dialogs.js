@@ -1,4 +1,4 @@
-import { api } from './api.js';
+import { postJSON } from './api.js';
 import { route, state } from './state.js';
 import { $, esc, link } from './utils.js';
 
@@ -97,11 +97,8 @@ export async function submitWrite(fields) {
   state.writeBusy = true;
   submit.disabled = true;
   errorBox.hidden = true;
-  const result = await api('/api/write/' + action, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...input, ...Object.fromEntries(fields) })
-  }).catch(() => ({ error: 'The result could not be confirmed. Check GitHub before retrying.' }));
+  const result = await postJSON('/api/write/' + action, { ...input, ...Object.fromEntries(fields) })
+    .catch(() => ({ error: 'The result could not be confirmed. Check GitHub before retrying.' }));
   state.writeBusy = false;
   submit.disabled = false;
   if (result.error) {

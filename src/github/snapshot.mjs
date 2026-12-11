@@ -8,7 +8,7 @@ let snapshotPromise = null;
 /**
  * @returns {string}
  */
-export function snapshotPath() {
+function snapshotPath() {
   return process.env.REPO_DEPOT_SNAPSHOT || fileURLToPath(new URL('../../data/snapshot.json', import.meta.url));
 }
 
@@ -21,8 +21,4 @@ export async function loadSnapshot(expectedOwner = owner) {
   snapshotPromise ??= readFile(snapshotPath(), 'utf8').then(JSON.parse).catch(() => null);
   const snapshot = await snapshotPromise;
   return snapshot?.owner === expectedOwner ? snapshot : null;
-}
-
-export function resetSnapshot() {
-  snapshotPromise = null;
 }

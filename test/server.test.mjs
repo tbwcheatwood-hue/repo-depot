@@ -48,6 +48,7 @@ let server;
 let base;
 let port;
 let realFetch;
+const requests = [];
 
 function json(body, status = 200, headers = {}) {
   return new Response(JSON.stringify(body), {
@@ -65,6 +66,9 @@ async function fakeGitHub(input, init = {}) {
   const url = new URL(String(input));
   const path = url.pathname;
   const method = String(init.method || 'GET').toUpperCase();
+  let requestBody = null;
+  try { requestBody = init.body ? JSON.parse(String(init.body)) : null; } catch { requestBody = null; }
+  requests.push({ path, method, body: requestBody, headers: init.headers ?? {} });
 
   if (failActions && path.includes('/actions/')) throw new Error('network down');
 
@@ -79,6 +83,12 @@ async function fakeGitHub(input, init = {}) {
     const query = String(payload.query ?? '');
     if (query.includes('statusCheckRollup')) {
       return json({ data: { p0: { pullRequest: { commits: { nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS' } } }] } } } } });
+    }
+    if (query.includes('addPullRequestReviewThreadReply')) {
+      return json({ data: { addPullRequestReviewThreadReply: { comment: { url: 'https://github.com/octo/demo/pull/7#discussion_r1' } } } });
+    }
+    if (query.includes('node(id:$id)')) {
+      return json({ data: { node: { viewerCanReply: true, pullRequest: { url: pull.html_url } } } });
     }
     if (query.includes('reviewThreads')) {
       return json({
@@ -133,6 +143,38 @@ async function fakeGitHub(input, init = {}) {
   if (path === '/repos/octo/demo/pulls/7/files') {
     return json([{ filename: 'a.js', additions: 1, deletions: 0, patch: '@@ -1 +1 @@\n-a\n+b' }]);
   }
+  if (path === '/repos/octo/demo/pulls/7/reviews') {
+    return method === 'POST' ? json({ html_url: 'https://github.com/octo/demo/pull/7#pullrequestreview-1' }, 201) : json([]);
+  }
+  if (path === '/repos/octo/demo/pulls/7/merge' && method === 'PUT') {
+    return json({ merged: true, message: 'Pull Request successfully merged' });
+  }
+  if (path === '/repos/octo/demo/pulls/7/merge-async' && method === 'PUT') {
+    return json({ uuid: 'u1', status: 'enqueued' });
+  }
+  if (path === '/repos/octo/demo/actions/runs/99') {
+    return json({
+      id: 99,
+      name: 'CI',
+      display_title: 'Fix the thing',
+      status: 'completed',
+      conclusion: 'failure',
+      html_url: 'https://github.com/octo/demo/actions/runs/99',
+      head_branch: 'feature',
+      head_sha: sha,
+      run_attempt: 1
+    });
+  }
+  if (path === '/repos/octo/demo/actions/runs/99/rerun-failed-jobs' && method === 'POST') {
+    return json({}, 201);
+  }
+  if (path === '/repos/octo/demo/actions/runs/99/pending_deployments') {
+    return method === 'POST' ? json({}, 201) : json([{
+      environment: { id: 5, name: 'production' },
+      current_user_can_approve: true
+    }]);
+  }
+  if (path === '/repos/octo/demo/commits/' + sha) return json({ sha });
   if (path.endsWith('/check-runs')) {
     return json({ total_count: 1, check_runs: [{ name: 'ci', conclusion: 'success', status: 'completed', html_url: 'https://github.com/octo/demo/runs/1' }] });
   }
@@ -140,7 +182,24 @@ async function fakeGitHub(input, init = {}) {
   if (path.endsWith('/reviews')) return json([]);
   if (path === '/repos/octo/demo/actions/runs') return json({ total_count: 0, workflow_runs: [] });
   if (path === '/repos/octo/demo/actions/workflows') return json({ total_count: 0, workflows: [] });
-  if (path === '/repos/octo/demo/releases') return json([]);
+  if (path === '/repos/octo/demo/releases') {
+    if (method === 'POST') {
+      const payload = JSON.parse(String(init.body || '{}'));
+      return json({
+        id: 9,
+        tag_name: payload.tag_name,
+        target_commitish: payload.target_commitish,
+        name: payload.name,
+        body: payload.body,
+        draft: payload.draft,
+        prerelease: payload.prerelease,
+        html_url: 'https://github.com/octo/demo/releases/tag/' + payload.tag_name,
+        published_at: null,
+        created_at: '2026-12-10T00:00:00Z'
+      }, 201);
+    }
+    return json([]);
+  }
   if (path === '/repos/octo/demo/tags') return json([]);
   if (path === '/repos/octo/demo/branches') return json([]);
 
@@ -168,6 +227,11 @@ function rawRequest(path, { method = 'GET', headers = {}, body } = {}) {
 }
 
 const get = (path, headers = {}) => realFetch(base + path, { headers });
+const write = (action, input) => rawRequest('/api/write/' + action, {
+  method: 'POST',
+  headers: { origin: base, 'content-type': 'application/json' },
+  body: JSON.stringify(input)
+});
 
 before(async () => {
   process.env.REPO_DEPOT_OWNER = 'octo';
@@ -299,7 +363,7 @@ test('pull request inspector returns live detail with checks and files', async (
   assert.equal(body.head, 'feature');
   assert.equal(body.reviewDecision, 'APPROVED');
   assert.equal(body.canWrite, true);
-  assert.deepEqual(body.mergeMethods, ['squash', 'rebase']);
+  assert.deepEqual(body.mergeMethods, ['merge', 'squash', 'rebase']);
   assert.equal(body.files[0].path, 'a.js');
   assert.equal(body.checks[0].name, 'ci');
   assert.deepEqual(body.threads, []);
@@ -352,6 +416,69 @@ test('write route requires JSON and unknown routes return JSON 404', async () =>
 
   const missingFile = await get('/missing.js');
   assert.equal(missingFile.status, 404);
+});
+
+test('write actions send the expected GitHub requests', async () => {
+  await get('/api/dashboard');
+  requests.length = 0;
+  const common = { actor: 'octo', sha, url: 'https://github.com/octo/demo/pull/7' };
+
+  const review = await write('review', { ...common, event: 'COMMENT', body: 'Looks good' });
+  assert.equal(review.status, 200);
+  assert.equal(JSON.parse(review.body).message, 'Review submitted.');
+
+  const reply = await write('reply', { ...common, thread: 'PRRT_test', body: 'A reply' });
+  assert.equal(reply.status, 200);
+  assert.equal(JSON.parse(reply.body).message, 'Reply posted.');
+
+  const rerun = await write('rerun', { actor: 'octo', repo: 'octo/demo', id: 99, attempt: 1 });
+  assert.equal(rerun.status, 200);
+
+  const merge = await write('merge', { ...common, method: 'merge' });
+  assert.equal(merge.status, 200);
+
+  const queue = await write('merge', { ...common, method: 'queue' });
+  assert.equal(queue.status, 200);
+  assert.equal(JSON.parse(queue.body).message, 'Added to the GitHub merge queue.');
+
+  const release = {
+    actor: 'octo', repo: 'octo/demo', tag: 'v9.9.9', tagMode: 'new', sha,
+    title: 'Release 9.9.9', body: 'Notes', prerelease: false
+  };
+  const draft = await write('release-draft', release);
+  assert.equal(draft.status, 200);
+  assert.equal(JSON.parse(draft.body).release.draft, true);
+
+  const publish = await write('release-publish', release);
+  assert.equal(publish.status, 200);
+  assert.equal(JSON.parse(publish.body).release.draft, false);
+
+  const approval = await write('deployment-approve', {
+    actor: 'octo', repo: 'octo/demo', run: 99, id: 5, attempt: 1, sha,
+    environment: 'production', comment: 'Ship it'
+  });
+  assert.equal(approval.status, 200);
+
+  const reviewCall = requests.find(item => item.path === '/repos/octo/demo/pulls/7/reviews' && item.method === 'POST');
+  assert.equal(reviewCall?.body.commit_id, sha);
+  assert.equal(reviewCall?.body.event, 'COMMENT');
+
+  const replyCall = requests.find(item => item.path === '/graphql' && item.body?.query?.includes('addPullRequestReviewThreadReply'));
+  assert.equal(replyCall?.body.variables.thread, 'PRRT_test');
+  assert.equal(replyCall?.body.variables.body, 'A reply');
+
+  assert.ok(requests.some(item => item.path === '/repos/octo/demo/actions/runs/99/rerun-failed-jobs' && item.method === 'POST'));
+  assert.deepEqual(requests.find(item => item.path === '/repos/octo/demo/pulls/7/merge')?.body, { sha, merge_method: 'merge' });
+  assert.deepEqual(requests.find(item => item.path === '/repos/octo/demo/pulls/7/merge-async')?.body, { sha, merge_action: 'merge_queue' });
+
+  const releases = requests.filter(item => item.path === '/repos/octo/demo/releases' && item.method === 'POST');
+  assert.deepEqual(releases.map(item => item.body.draft), [true, false]);
+
+  const approvalCall = requests.find(item => item.path === '/repos/octo/demo/actions/runs/99/pending_deployments' && item.method === 'POST');
+  assert.deepEqual(approvalCall?.body, { environment_ids: [5], state: 'approved', comment: 'Ship it' });
+
+  const forbidden = await write('merge', { ...common, method: 'merge', actor: 'someone-else' });
+  assert.equal(forbidden.status, 403);
 });
 
 test('GitHub failures return a stable public error with no stack trace', async () => {

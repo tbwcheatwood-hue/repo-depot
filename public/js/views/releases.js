@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { getData, go, render, route } from '../state.js';
-import { $, dataDate, empty, esc, header, link, sourceBanner, tag } from '../utils.js';
+import { $, dataDate, empty, esc, header, link, option, repoOptions, sourceBanner, tag } from '../utils.js';
 import { openReleaseWrite } from '../dialogs.js';
 
 const main = $('#main');
@@ -9,14 +9,6 @@ const main = $('#main');
 let release;
 /** @type {Map<string, any>} */
 const releaseViews = new Map();
-
-/** @param {string} value @param {string} heading @param {string} selected */
-const option = (value, heading, selected) => `<option value="${esc(value)}"${value === selected ? ' selected' : ''}>${esc(heading)}</option>`;
-
-/** @param {string} selected */
-function repos(selected) {
-  return (getData()?.github?.repos ?? []).map(/** @param {any} repo */ repo => option(repo.fullName, repo.fullName, selected)).join('');
-}
 
 /** @param {any} catalog */
 function freshDraft(catalog) {
@@ -78,7 +70,7 @@ export function renderReleases(params) {
   const catalog = view?.catalog;
 
   main.innerHTML = header('Releases', 'Compare Git tags and prepare a GitHub release.') + sourceBanner(data.github) +
-    `<div class="toolbar spacer"><label for="release-repo">Repository</label><select id="release-repo">${repos(repo ?? '')}</select></div>` +
+    `<div class="toolbar spacer"><label for="release-repo">Repository</label><select id="release-repo">${repoOptions(getData().github.repos, repo ?? '')}</select></div>` +
     (!repo ? empty('Connect GitHub to browse releases.') : !catalog ? empty('Loading tags and releases…') :
       catalog.error ? empty(catalog.error) : `<div class="release-grid"><div>
           ${renderComparison(view)}${renderDraft(view)}</div><aside class="panel"><div class="panel-head"><h2>Recent releases</h2>${tag(catalog.releases.length + ' loaded')}</div>
