@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 
 const exec = promisify(execFile);
 export const owner = process.env.REPO_DEPOT_OWNER || 'tbwcheatwood-hue';
-const snapshot = await readFile(new URL('./data/snapshot.json', import.meta.url), 'utf8')
+const snapshot = await readFile(process.env.REPO_DEPOT_SNAPSHOT ?? new URL('./data/snapshot.json', import.meta.url), 'utf8')
   .then(JSON.parse).catch(() => null);
 const cached = snapshot?.owner === owner ? snapshot : null;
 

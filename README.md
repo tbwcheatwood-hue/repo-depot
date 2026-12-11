@@ -13,6 +13,12 @@ gh auth status
 
 Open [Repo Depot](http://127.0.0.1:4174). Keep the terminal running while using the app. Stop it with Ctrl+C. If GitHub CLI needs authentication, use `gh auth login --hostname github.com`, then click **Refresh**.
 
+### Install the Linux launcher
+
+From a Git checkout, run `./install.sh`. It installs the checked-out commit under `${XDG_DATA_HOME:-$HOME/.local/share}/repo-depot` and creates **Repo Depot** in the application menu and on the desktop. The shortcut starts or reuses the local server and opens the dashboard in your default browser. The installer requires Git, tar, and `xdg-user-dir`. The shortcut uses curl, flock, setsid, and `xdg-open`.
+
+To update an installed copy, run `git pull --ff-only` followed by `./install.sh`, then open the shortcut. If a development server started with `./start.sh` is already using port 4174, stop it before launching the installed copy.
+
 The app uses the active GitHub CLI account. It starts with `tbwcheatwood-hue` as the expected login. Set `REPO_DEPOT_OWNER` to use another account or `PORT` to change the local port. Credentials stay with GitHub CLI. Repository and PR access follows the active account's permissions. The service binds to loopback and is intended for a single trusted user on the machine.
 
 ## Workspace

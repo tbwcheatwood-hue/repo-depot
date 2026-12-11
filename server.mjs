@@ -4,6 +4,7 @@ import { actionsInfo, compareTags, deploymentApprovals, deploymentHistory, deplo
 
 const port = Number(process.env.PORT || 4174);
 const host = '127.0.0.1';
+const revision = (await readFile(new URL('./VERSION', import.meta.url), 'utf8').catch(() => 'workspace')).trim();
 const staticFiles = new Map([
   ['/', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']],
   ['/portfolio-ui.js', ['portfolio-ui.js', 'text/javascript']], ['/deployments-ui.js', ['deployments-ui.js', 'text/javascript']],
@@ -68,6 +69,7 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://' + host);
   if (req.method === 'POST' && req.headers.origin !== 'http://' + host + ':' + port) return json({ error: 'Local origin required' }, 403);
   try {
+    if (req.method === 'GET' && url.pathname === '/api/health') return json({ app: 'repo-depot', revision });
     if (req.method === 'GET' && staticFiles.has(url.pathname)) {
       const [file, type] = staticFiles.get(url.pathname);
       const content = await readFile(new URL('./public/' + file, import.meta.url));
