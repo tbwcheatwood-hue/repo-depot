@@ -13,6 +13,9 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$HOME"
+mkdir -p "$HOME/.local/bin"
+printf "%s\n" "#!/bin/sh" "exit 1" > "$HOME/.local/bin/gh"
+chmod +x "$HOME/.local/bin/gh"
 git clone -q --no-local "$root" "$scratch/checkout"
 cd "$scratch/checkout"
 ./install.sh
