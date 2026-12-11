@@ -4,27 +4,73 @@ Repo Depot is a local GitHub workbench for people who manage more than one repos
 
 ![Repo Depot Today dashboard with a pull request activity chart and review queues](docs/images/today.jpg)
 
-[Quick start](#quick-start) · [Linux desktop install](#linux-desktop-install) · [Workspace tour](#workspace-tour) · [Troubleshooting](#troubleshooting) · [Project layout](#project-layout)
+[Quick start](#quick-start) · [Architecture](#architecture) · [Linux desktop install](#linux-desktop-install) · [systemd user service](#systemd-user-service) · [Docker](#docker) · [Workspace tour](#workspace-tour) · [Troubleshooting](#troubleshooting)
 
 ## Quick start
 
-You need **Node.js 22 or later**, **Git**, and the **GitHub CLI**. The app uses Node's standard library and has no package-install step.
+You need **Node.js 22 or later** and **Git**. The app uses only Node.js built-ins and native browser modules. There is no install step and no runtime package.
 
 ```bash
 git clone https://github.com/tbwcheatwood-hue/repo-depot.git
 cd repo-depot
-gh auth status --hostname github.com
+export REPO_DEPOT_OWNER="$(gh api --hostname github.com user --jq .login)"
+./start.sh
 ```
 
-If you need to sign in, run `gh auth login --hostname github.com`. Then start Repo Depot with your active GitHub login:
+Open [http://127.0.0.1:4174](http://127.0.0.1:4174/). Keep the terminal running while you use the app. Press **Ctrl+C** to stop it. The default account is `tbwcheatwood-hue`.
+
+Repo Depot needs a GitHub token. It reads `GITHUB_TOKEN` or `GH_TOKEN` first. If neither is set, it asks the GitHub CLI for the active token with `gh auth token`. The GitHub CLI is therefore optional when you provide a token:
 
 ```bash
-REPO_DEPOT_OWNER="$(gh api --hostname github.com user --jq .login)" ./start.sh
+export GITHUB_TOKEN="$(gh auth token --hostname github.com)"
+./start.sh
 ```
 
-Open [http://127.0.0.1:4174](http://127.0.0.1:4174/). Keep the terminal running while you use the app. Press **Ctrl+C** to stop it. The default account is `tbwcheatwood-hue`. Setting `REPO_DEPOT_OWNER` tells the app which active GitHub CLI login it should use.
+The token must belong to `REPO_DEPOT_OWNER`. The token stays in the server process; the browser never receives it. Repo Depot reads the repositories visible to that account, including personal, collaborator, and organization repositories when GitHub grants access. The sidebar shows whether the connection is live.
 
-Repo Depot reads the repositories visible to that account, including personal, collaborator, and organization repositories when GitHub grants access. The sidebar shows whether the connection is live.
+Run the test suite with Node's built-in runner. The suite needs no package install:
+
+```bash
+npm test
+# equivalent to: node --test test/**/*.test.mjs
+```
+
+## Architecture
+
+The server is split into a small HTTP bootstrap, a route handler, a static-file layer, and focused GitHub modules. `github.mjs` remains as a thin compatibility barrel.
+
+| Path | Responsibility |
+| --- | --- |
+| `server.mjs` | Process bootstrap, signal handling, graceful shutdown |
+| `src/server/app.mjs` | API route table, request guards, refresh and deployment cache |
+| `src/server/static.mjs` | Static files under `public/` with strict path-traversal checks |
+| `src/github/client.mjs` | Fetch wrapper: auth, timeout, retry/backoff, rate-limit headers, pagination, GraphQL |
+| `src/github/cache.mjs` | Bounded in-memory TTL and ETag cache |
+| `src/github/normalizers.mjs` | Pure payload-to-domain transforms with nullable-field defaults |
+| `src/github/repos.mjs`, `pulls.mjs`, `issues.mjs`, `actions.mjs`, `releases.mjs`, `deployments.mjs` | Domain fetchers |
+| `src/github/portfolio.mjs` | Today payload with snapshot/offline fallback |
+| `src/github/mutations.mjs` | Reviews, replies, merges, reruns, releases, deployment approvals |
+| `src/github/errors.mjs` | Public-safe error mapping |
+| `github.mjs` | Compatibility barrel for existing imports |
+| `public/js/app.js` | Browser entry module |
+| `public/js/api.js`, `state.js`, `utils.js` | Fetch wrapper, shared state, escaping and formatting helpers |
+| `public/js/views/` | One module per view: Today, Repositories, Pull requests, Issues, Actions, Releases, Deployments |
+| `public/js/dialogs.js` | Review, merge, release and deployment approval dialogs |
+| `types.mjs`, `jsconfig.json` | Shared JSDoc types and lightweight JavaScript type checking |
+| `test/` | `node:test` suite for normalizers, cache, and the HTTP server |
+| `deploy/repo-depot.service` | `systemd --user` unit template |
+| `Dockerfile`, `.dockerignore` | Non-root container image with a healthcheck |
+
+The frontend uses native ES modules and is served directly from `public/`. There is no bundler and no build step.
+
+### Endpoints
+
+- `GET /api/health` returns the app name, revision, uptime in seconds, and the last observed GitHub rate-limit status.
+- `GET|POST /api/dashboard` returns the portfolio payload; `POST` forces a refresh.
+- `GET /api/pr`, `/api/actions`, `/api/issues`, `/api/releases`, `/api/compare-tags`, `/api/deployments`, `/api/deployment-history`, `/api/deployment-approvals`.
+- `POST /api/write/{review,reply,rerun,merge,release-draft,release-publish,deployment-approve}`.
+
+All errors are JSON `{ "error": "..." }` with an HTTP status. Stack traces are never sent to the browser.
 
 ## Linux desktop install
 
@@ -47,6 +93,50 @@ git pull --ff-only
 ```
 
 Open the shortcut again to start the newly installed version. If a development server started with `./start.sh` still occupies port 4174, stop it first. Use `launch.sh --start-only` to start or verify the installed server without opening a browser.
+
+## systemd user service
+
+The unit template runs the checkout directly and restarts the process after a failure.
+
+```bash
+mkdir -p ~/.config/repo-depot ~/.config/systemd/user
+cp .env.example ~/.config/repo-depot/env
+${EDITOR:-nano} ~/.config/repo-depot/env        # set GITHUB_TOKEN and REPO_DEPOT_OWNER
+cp deploy/repo-depot.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now repo-depot.service
+systemctl --user status repo-depot.service
+journalctl --user -u repo-depot.service -f
+```
+
+The template assumes the checkout is `~/repo-depot`. Change `WorkingDirectory` and the `ExecStart` path when yours is elsewhere. `EnvironmentFile` supports `KEY=value` lines and comments. The service runs as your user, so the token stays in your user session.
+
+Stop or restart it with:
+
+```bash
+systemctl --user restart repo-depot.service
+systemctl --user stop repo-depot.service
+```
+
+## Docker
+
+The image runs as the non-root `node` user and binds to `0.0.0.0` inside the container only.
+
+```bash
+docker build -t repo-depot .
+docker run --rm -p 4174:4174 \
+  --env-file .env \
+  -e REPO_DEPOT_HOST=0.0.0.0 \
+  repo-depot
+```
+
+Open [http://127.0.0.1:4174](http://127.0.0.1:4174/). The healthcheck calls `/api/health`. The server still accepts only loopback `Host` headers, so publish the port to your own machine. To use an offline snapshot, mount it read-only:
+
+```bash
+docker run --rm -p 4174:4174 --env-file .env \
+  -e REPO_DEPOT_HOST=0.0.0.0 \
+  -v "$PWD/data:/app/data:ro" repo-depot
+```
 
 ## Workspace tour
 
@@ -97,42 +187,59 @@ Open **Deployments** to see environments across the catalog, the latest deployme
 
 ![Deployments dashboard showing environments and the Road-Dog merge-train history](docs/images/deployments.jpg)
 
-## Data, permissions, and limits
+## Configuration
 
-- **Credentials** stay with GitHub CLI. The server binds to `127.0.0.1` for a single trusted local user.
-- **Writes** show the active identity and target. Repo Depot rechecks relevant state such as the PR head, workflow attempt, release draft, or pending environment before submitting. GitHub determines whether the action is allowed.
-- **Offline reads** can use a dated `data/snapshot.json` when one is available. The snapshot is optional and excluded from Git. Actions and writes require a live connection.
-- **Today** uses up to 100 GitHub search results per queue. **Actions** shows up to 50 recent runs per repository. **Issues** loads pages and applies text and assignment filters to the loaded set.
-- **Releases** previews up to 100 commits per comparison. GitHub supplies up to 300 changed files. **Deployments** samples up to 50 configured environments and 30 recent deployments per repository for the overview. Its approval scan checks up to 30 waiting runs per repository. Open an environment to page through its history.
-
-### Configuration
+Copy `.env.example` and set the values you need. Repo Depot does not read `.env` by itself; use your shell (`set -a; . ./.env; set +a`), `systemd` `EnvironmentFile`, or `docker --env-file`.
 
 | Setting | Purpose |
 | --- | --- |
-| `REPO_DEPOT_OWNER` | Expected active GitHub CLI login. Defaults to `tbwcheatwood-hue`. |
+| `REPO_DEPOT_OWNER` | Expected GitHub login. Defaults to `tbwcheatwood-hue`. |
 | `PORT` | Loopback port. Defaults to `4174`. |
+| `REPO_DEPOT_HOST` | Bind address. Defaults to `127.0.0.1`; use `0.0.0.0` only in a container. |
+| `GITHUB_TOKEN` / `GH_TOKEN` | GitHub token. When absent, the server asks `gh auth token`. |
+| `GITHUB_API_URL` | API base URL. Defaults to `https://api.github.com`. |
 | `REPO_DEPOT_SNAPSHOT` | Optional path to a local JSON snapshot for offline reads. |
-| `REPO_DEPOT_DEBUG` | Set to `1` to print GitHub portfolio connection errors to the server log. |
-| `REPO_DEPOT_DESKTOP_DIR` | Directory for the Linux desktop shortcut. Defaults to the desktop directory reported by `xdg-user-dir`. |
-| `XDG_DATA_HOME` / `XDG_STATE_HOME` | Override the installed app directory or launcher state and logs. Defaults are `~/.local/share` and `~/.local/state`. |
+| `REPO_DEPOT_DEBUG` | Set to `1` to print portfolio connection errors to the server log. |
+| `REPO_DEPOT_REQUEST_TIMEOUT_MS` | Per-request timeout. Defaults to `15000`. |
+| `REPO_DEPOT_HTTP_RETRIES` | Retries for transient network and `5xx` failures. Defaults to `2`. |
+| `REPO_DEPOT_CACHE_TTL_MS` | GET cache lifetime. Defaults to `10000`. |
+| `REPO_DEPOT_CACHE_MAX_ENTRIES` | Maximum cached responses. Defaults to `500`. |
+| `REPO_DEPOT_DESKTOP_DIR` | Desktop shortcut directory for `install.sh`. |
+| `XDG_DATA_HOME` / `XDG_STATE_HOME` | Installed app directory and launcher state/logs. |
+
+## Data, permissions, and limits
+
+- **Credentials** stay in the server process. The server binds to `127.0.0.1` for a single trusted local user. The browser receives no token.
+- **Writes** show the active identity and target. Repo Depot rechecks relevant state such as the PR head, workflow attempt, release draft, or pending environment before submitting. GitHub determines whether the action is allowed.
+- **Offline reads** can use a dated `data/snapshot.json` when one is available. The snapshot is optional and excluded from Git. Actions and writes require a live connection.
+- **Today** uses up to 100 GitHub search results per queue. **Actions** shows up to 50 recent runs per repository. **Issues** loads pages and applies text and assignment filters to the loaded set.
+- **Releases** previews up to 100 commits per comparison. GitHub supplies up to 300 changed files. **Deployments** samples up to 50 configured environments and 30 recent deployments per repository. Its approval scan checks up to 30 waiting runs per repository. Open an environment to page through its history.
+- **Caching** uses ETags. A `304 Not Modified` response reuses the cached body and does not count against the GitHub rate limit. The cache has a fixed entry limit.
 
 ## Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
-| The sidebar shows **snapshot** or **offline** | Run `gh auth status --hostname github.com`. Check that the active login matches `REPO_DEPOT_OWNER`, restart the server if you changed that variable, and click **Refresh**. |
+| The sidebar shows **snapshot** or **offline** | Check that `GITHUB_TOKEN` is valid and belongs to `REPO_DEPOT_OWNER`. Run `gh auth status --hostname github.com` when using the CLI token. Restart the server after changing the environment. |
+| The server reports 403 `Local requests only` | Open the app through `127.0.0.1` or `localhost`, not a LAN address. |
 | A repository or action is missing | Check access in GitHub under the same account. Write controls depend on repository permissions, PR state, and deployment protection rules. |
 | The desktop shortcut does not open the app | Check `${XDG_STATE_HOME:-$HOME/.local/state}/repo-depot/port-4174.log`. Make sure Node.js is available to the launcher and port 4174 is free or already serving Repo Depot. |
 | A request reports stale state | Refresh and review the current commit, run attempt, release draft, or approval target before submitting again. |
 | GitHub's response could not be confirmed | Open the linked destination on GitHub and check whether the action completed before retrying. |
+| A test fails only on one Node version | Use Node.js 22 or later. The test script uses the built-in glob support in `node --test`. |
 
 ## Project layout
 
 | Path | Responsibility |
 | --- | --- |
-| [`server.mjs`](server.mjs) | Loopback HTTP server, API routes, and request guards |
-| [`github.mjs`](github.mjs) | GitHub REST and GraphQL adapters through `gh api` |
-| [`public/`](public/) | Browser UI, styles, and feature modules |
+| [`server.mjs`](server.mjs) | Process bootstrap, graceful shutdown |
+| [`src/server/`](src/server/) | HTTP routes, static file serving, path-traversal guards |
+| [`src/github/`](src/github/) | GitHub client, cache, normalizers, domain fetchers, writes |
+| [`github.mjs`](github.mjs) | Compatibility barrel |
+| [`public/`](public/) | Browser UI, styles, native ES modules |
+| [`test/`](test/) | Zero-dependency `node:test` suite |
+| [`deploy/repo-depot.service`](deploy/repo-depot.service) | `systemd --user` unit template |
+| [`Dockerfile`](Dockerfile) | Non-root container image |
 | [`start.sh`](start.sh) | Run the server from a checkout |
 | [`install.sh`](install.sh) and [`launch.sh`](launch.sh) | Versioned Linux install and desktop launcher |
-| [`docs/images/`](docs/images/) | Screenshots from the running app showing public GitHub projects |
+| [`docs/images/`](docs/images/) | Screenshots from the running app |

@@ -1,0 +1,20 @@
+[Unit]
+Description=Repo Depot local GitHub workbench
+Documentation=https://github.com/tbwcheatwood-hue/repo-depot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Adjust this path if the checkout lives elsewhere.
+WorkingDirectory=%h/repo-depot
+# Create this file from .env.example. The leading "-" allows it to be absent.
+EnvironmentFile=-%h/.config/repo-depot/env
+ExecStart=/usr/bin/env node %h/repo-depot/server.mjs
+Restart=on-failure
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=10
+
+[Install]
+WantedBy=default.target

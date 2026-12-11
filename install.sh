@@ -19,7 +19,7 @@ trap 'rm -rf -- "$stage"' EXIT
 
 if [[ ! -d "$version" ]]; then
   mkdir "$stage/release"
-  git -C "$root" archive "$revision" github.mjs server.mjs start.sh launch.sh public |
+  git -C "$root" archive "$revision" github.mjs server.mjs start.sh launch.sh public src package.json |
     tar -xf - -C "$stage/release"
   printf '%s\n' "$revision" >"$stage/release/VERSION"
   mv -T "$stage/release" "$version"
