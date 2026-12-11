@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
+import { createHash } from 'node:crypto';
 
 const exec = promisify(execFile);
 export const owner = process.env.REPO_DEPOT_OWNER || 'tbwcheatwood-hue';
@@ -171,6 +172,89 @@ export async function actionsInfo(repo, id) {
     runs: runs.workflow_runs.map(runSummary) };
 }
 
+export async function issuesInfo({ repo, state, page, catalog }) {
+  if (!viewer) return { error: 'Connect GitHub CLI and refresh to load issues.' };
+  const route = repo ? 'repos/' + repo + '/issues?' : 'issues?filter=all&';
+  const batch = await api(route + 'state=' + state + '&sort=updated&direction=desc&per_page=100&page=' + page);
+  const known = new Set(catalog.map(name => name.toLowerCase()));
+  const issues = batch.filter(item => !item.pull_request).map(item => ({
+    ...row(item), comments: item.comments, reason: item.state_reason,
+    assignees: item.assignees.map(user => user.login),
+    labels: item.labels.map(label => typeof label === 'string' ? label : label.name),
+    milestone: item.milestone?.title
+  })).filter(item => known.has(item.repo.toLowerCase()));
+  return { issues, more: batch.length === 100, page };
+}
+
+function releaseVersion(release) {
+  return createHash('sha256').update(JSON.stringify([
+    release.draft, release.prerelease, release.tag_name, release.target_commitish,
+    release.name, release.body
+  ])).digest('hex');
+}
+function releaseSummary(release) {
+  return {
+    id: release.id, tag: release.tag_name, target: release.target_commitish,
+    name: release.name, body: release.body, draft: release.draft, prerelease: release.prerelease,
+    url: release.html_url, publishedAt: release.published_at, createdAt: release.created_at,
+    version: releaseVersion(release)
+  };
+}
+export async function releasesInfo(repo) {
+  if (!viewer) return { error: 'Connect GitHub CLI and refresh to load releases.' };
+  const root = 'repos/' + repo;
+  const [repository, tags, branches, releases] = await Promise.all([
+    api(root), pages(root + '/tags?per_page=100'), pages(root + '/branches?per_page=100'),
+    api(root + '/releases?per_page=50')
+  ]);
+  return { repo, viewer, canWrite: canPush(repository), defaultBranch: repository.default_branch,
+    tags: tags.map(tag => ({ name: tag.name, sha: tag.commit.sha })),
+    branches: branches.map(branch => ({ name: branch.name, sha: branch.commit.sha })),
+    releases: releases.map(releaseSummary) };
+}
+
+function httpStatus(error) {
+  return Number(String(error.stderr ?? '').match(/\(HTTP (\d+)\)/)?.[1]);
+}
+export function validTag(tag) {
+  return typeof tag === 'string' && tag.length > 0 && tag.length <= 240 &&
+    !/[\x00-\x20\x7f~^:?*\[\\]/.test(tag) && !tag.includes('..') && !tag.includes('@{') &&
+    tag !== '@' && !tag.endsWith('.') &&
+    tag.split('/').every(part => part && !part.startsWith('.') && !part.endsWith('.lock'));
+}
+async function tagCommit(root, name) {
+  let object;
+  try {
+    const path = name.split('/').map(encodeURIComponent).join('/');
+    object = (await api(root + '/git/ref/tags/' + path)).object;
+  } catch (error) {
+    if (httpStatus(error) === 404) return null;
+    throw error;
+  }
+  for (let depth = 0; object.type === 'tag' && depth < 8; depth++) {
+    object = (await api(root + '/git/tags/' + object.sha)).object;
+  }
+  if (object.type !== 'commit') reject('The tag does not resolve to a commit.');
+  return object.sha;
+}
+export async function compareTags(repo, base, head) {
+  if (!viewer) return { error: 'Connect GitHub CLI and refresh to compare tags.' };
+  if (!validTag(base) || !validTag(head) || base === head) reject('Choose two different Git tags.', 400);
+  const root = 'repos/' + repo;
+  const [oldSha, newSha] = await Promise.all([tagCommit(root, base), tagCommit(root, head)]);
+  if (!oldSha || !newSha) reject('One of the selected tags is no longer available.', 404);
+  const comparison = await api(root + '/compare/' + oldSha + '...' + newSha + '?per_page=100');
+  return { base, head, oldSha, newSha, status: comparison.status,
+    ahead: comparison.ahead_by, behind: comparison.behind_by, total: comparison.total_commits,
+    url: comparison.html_url,
+    commits: comparison.commits.map(item => ({
+      sha: item.sha, url: item.html_url, title: item.commit.message.split('\n')[0]
+    })),
+    files: comparison.files?.map(file => ({
+      path: file.filename, status: file.status, additions: file.additions, deletions: file.deletions
+    })) ?? [] };
+}
+
 function reject(message, status = 409) {
   throw Object.assign(new Error(message), { publicStatus: status });
 }
@@ -183,6 +267,7 @@ export async function mutate(action, input) {
   if (!viewer || actor.toLowerCase() !== owner.toLowerCase() || actor !== input.actor) {
     reject('The active GitHub account changed. Refresh before submitting.', 403);
   }
+  if (action === 'release-draft' || action === 'release-publish') return await writeRelease(action, input);
   if (action === 'rerun') {
     if (!validRepo(input.repo) || !validRun(input.id) || !Number.isSafeInteger(input.attempt)) reject('Invalid workflow run.', 400);
     const root = 'repos/' + input.repo;
@@ -242,6 +327,38 @@ export async function mutate(action, input) {
       'GitHub accepted the queue request. Check the pull request for its result.', url: pr.url };
   }
   reject('Unknown action.', 404);
+}
+
+async function writeRelease(action, input) {
+  if (!validRepo(input.repo) || !validTag(input.tag) || !shaPattern.test(input.sha ?? '') ||
+      !['existing', 'new'].includes(input.tagMode) || typeof input.prerelease !== 'boolean' ||
+      typeof input.title !== 'string' || !input.title.trim() || input.title.length > 256 ||
+      typeof input.body !== 'string' || input.body.length > 50000 || (input.id != null && !validRun(input.id))) {
+    reject('Provide a valid release title, tag, target commit, and release notes.', 400);
+  }
+  const root = 'repos/' + input.repo;
+  const repository = await api(root);
+  if (!canPush(repository)) reject('GitHub write access is required to save or publish a release.', 403);
+  const draft = action === 'release-draft';
+  const [sha, releases] = await Promise.all([tagCommit(root, input.tag), pages(root + '/releases?per_page=100')]);
+  if (input.tagMode === 'existing' && sha !== input.sha) reject('The selected tag changed. Reload the release workspace before continuing.');
+  if (input.tagMode === 'new' && sha) reject('That tag already exists. Select it as an existing tag and confirm the target.');
+  if (!sha) await api(root + '/commits/' + input.sha);
+  if (releases.some(release => release.tag_name === input.tag && release.id !== input.id)) {
+    reject('A release or draft already uses that tag. Open it from the release list.');
+  }
+  const path = root + '/releases' + (input.id == null ? '' : '/' + input.id);
+  if (input.id != null) {
+    const existing = await api(path);
+    if (!existing.draft || releaseVersion(existing) !== input.version) reject('This draft changed on GitHub. Reload it before continuing.');
+  }
+  const result = await api('-X', input.id == null ? 'POST' : 'PATCH', path,
+    '-f', 'tag_name=' + input.tag, '-f', 'target_commitish=' + input.sha,
+    '-f', 'name=' + input.title.trim(), '-f', 'body=' + input.body,
+    '-F', 'draft=' + draft, '-F', 'prerelease=' + input.prerelease);
+  if (result?.draft !== draft) reject('GitHub returned an unexpected release state. Check the release list before retrying.');
+  return { message: draft ? 'Draft saved on GitHub.' : 'Release published on GitHub.', url: result.html_url,
+    release: releaseSummary(result) };
 }
 
 export function githubError(error, write = false) {

@@ -1,11 +1,12 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { actionsInfo, githubError, inspect, mutate, parsePR, portfolio, validRepo, validRun } from './github.mjs';
+import { actionsInfo, compareTags, githubError, inspect, issuesInfo, mutate, parsePR, portfolio, releasesInfo, validRepo, validRun } from './github.mjs';
 
 const port = Number(process.env.PORT || 4174);
 const host = '127.0.0.1';
 const staticFiles = new Map([
-  ['/', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']], ['/style.css', ['style.css', 'text/css']]
+  ['/', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']],
+  ['/portfolio-ui.js', ['portfolio-ui.js', 'text/javascript']], ['/style.css', ['style.css', 'text/css']]
 ]);
 let current;
 let refreshInProgress;
@@ -71,12 +72,31 @@ const server = createServer(async (req, res) => {
       if (!current) await refresh();
       return json(await actionsInfo(repo, id));
     }
-    const action = url.pathname.match(/^\/api\/write\/(review|reply|rerun|merge)$/)?.[1];
+    if (req.method === 'GET' && url.pathname === '/api/issues') {
+      const repo = url.searchParams.get('repo');
+      const state = url.searchParams.get('state') ?? 'open';
+      const page = Number(url.searchParams.get('page') ?? 1);
+      if ((repo && !validRepo(repo)) || !['open', 'closed', 'all'].includes(state) || !Number.isSafeInteger(page) || page < 1) {
+        return json({ error: 'Invalid issue filters.' }, 400);
+      }
+      if (!current) await refresh();
+      const catalog = current.github.repos.map(item => item.fullName);
+      return json(await issuesInfo({ repo, state, page, catalog }));
+    }
+    if (req.method === 'GET' && ['/api/releases', '/api/compare-tags'].includes(url.pathname)) {
+      const repo = url.searchParams.get('repo');
+      if (!validRepo(repo)) return json({ error: 'Select a repository.' }, 400);
+      if (!current) await refresh();
+      return json(url.pathname === '/api/releases' ? await releasesInfo(repo) :
+        await compareTags(repo, url.searchParams.get('base'), url.searchParams.get('head')));
+    }
+    const action = url.pathname.match(/^\/api\/write\/(review|reply|rerun|merge|release-draft|release-publish)$/)?.[1];
     if (req.method === 'POST' && action) {
       if (req.headers['content-type'] !== 'application/json') return json({ error: 'JSON required.' }, 415);
       const input = await readInput(req);
       if (!input) return json({ error: 'Invalid action payload.' }, 400);
-      const key = action === 'rerun' ? String(input.repo) + '/' + String(input.id) : parsePR(typeof input.url === 'string' ? input.url : '')?.url.toLowerCase();
+      const key = action.startsWith('release-') ? 'release:' + String(input.repo).toLowerCase()
+        : action === 'rerun' ? String(input.repo) + '/' + String(input.id) : parsePR(typeof input.url === 'string' ? input.url : '')?.url.toLowerCase();
       if (!key) return json({ error: 'Invalid target.' }, 400);
       if (writes.has(key)) return json({ error: 'An action is already in progress for this target.' }, 409);
       writes.add(key);

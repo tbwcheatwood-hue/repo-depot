@@ -21,6 +21,8 @@ The app uses the active GitHub CLI account. It starts with `tbwcheatwood-hue` as
 - **Repositories** offers a searchable grid and table, repository details, and links to Actions and open work.
 - **Pull requests** supports pasted GitHub links, changed files, patches, current-head checks, submitted reviews, and review threads. Submit a comment, approve, request changes, reply to an existing thread, and choose a supported merge method. GitHub enforces repository rules. Choose the merge queue option for PRs that require it.
 - **Actions** shows up to 50 recent runs per repository. Filter by workflow or status, open a run to see jobs and steps, and follow job log links. Rerun failed jobs from Actions or the PR Checks tab where GitHub reports an associated workflow run. Third-party checks are available through their GitHub links.
+- **Issues** brings issues from the accessible repo catalog into one dashboard. Choose open, closed, or all issues and narrow to a repository. Search, assignment filters, and repository counts work over the loaded pages. Use **Load more issues** to extend the results.
+- **Releases** compares two Git tags, shows commits and changed files, and can append a Markdown changelog to an editable draft. Save to GitHub, reopen a draft, or publish a release or prerelease. Publish against an existing tag, or create a new tag at the displayed target commit. GitHub supplies up to 300 changed files, and Repo Depot previews up to 100 commits per comparison.
 
 Each write displays the GitHub identity and target before submission. Reviews and merges recheck the reviewed commit, and reruns recheck the run attempt. Repo Depot reports GitHub's result and refreshes after a successful action.
 
